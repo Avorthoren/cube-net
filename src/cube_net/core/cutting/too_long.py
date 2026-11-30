@@ -6,7 +6,8 @@ user told which point it is (`TooLong`).
 
 An action can make several points: the line's own point it adds or moves (a `VERTEX`), and the points it derives from
 the line: where it crosses a cut (`CROSSING`), its end where it divides the net (`END`), where it crosses a fold
-(`FOLD_CROSSING`). A rearrangement moves the vertices of one half (`GLUED`); moving the origin makes `ORIGIN`.
+(`FOLD_CROSSING`). A rearrangement moves the vertices of one half (`GLUED`); moving the origin makes `ORIGIN`;
+the guiding line's points are `GUIDE`.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ class TooLongKind(Enum):
     FOLD_CROSSING = "fold crossing"
     GLUED = "glued"
     ORIGIN = "origin"
+    GUIDE = "guide"
 
 
 @dataclass(frozen=True, slots=True)

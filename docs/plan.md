@@ -306,6 +306,9 @@ Undo and redo are available in every state. Each public method either performs o
 - Every state has its `origin` (`core/origin.py`: where the shown coordinates start, the point it was moved by and
   that point's name; right click -> Move the origin), so moving it is an action (`MOVE_ORIGIN`) undone, redone and
   saved like the others. Format version 2 added it; version 1 files still load (with the default origin).
+- Every state also has the guiding line (`core/guide.py`: `guide_start` while it's being made, `guide` once it is;
+  right click -> Guiding line), so making it is two actions (`START_GUIDE`, `FINISH_GUIDE`). Format version 4 added
+  them (agreed with the user on 2026-11-30: older versions of the app can't open such files); older files load without.
 - The ruler and the view (zoom, position) aren't part of a project.
 - The threshold is stored as a decimal string, validated as positive, at most 3 decimals and at most 12.000.
 - Saving writes to a temp file, then renames it, so a crash can't corrupt the project.

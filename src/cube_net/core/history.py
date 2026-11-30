@@ -31,6 +31,10 @@ class ActionKind(Enum):
     APPROVE = "approve"
     MOVE_ORIGIN = "move origin"
 
+    # A network's guiding line (core/guide.py): started from its first point; finished with a second point or a slope.
+    START_GUIDE = "start guide"
+    FINISH_GUIDE = "finish guide"
+
     # A template's (docs/template_idea.txt): a loop vertex added (the loop closed, too) or deleted, or moved; a fold
     # added or deleted; a face given a colour; a vertex given a label (or its label taken away).
     ADD_VERTEX = "add vertex"

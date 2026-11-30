@@ -66,6 +66,8 @@ def problem_text(problem: Problem | LineProblem) -> str:
             return tr("From its first point, the line has to go into the net.")
         case LineProblem.START_ON_THE_NET:
             return tr("Cut should not start inside the network.")
+        case LineProblem.OFF_THE_SHEET:
+            return tr("The point is off the sheet.")
         case LineProblem.NOT_THROUGH:
             return tr("Where the line meets the perimeter, it has to go into the net or out of it.")
         case LineProblem.TOUCHES_ITSELF:

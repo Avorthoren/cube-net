@@ -17,6 +17,10 @@
 - In a project (with `CutTool`), "Start cut from here" too: on the image of the cut line's first point, while it's the
   line's only one (`CutTool.start_image_at`), the line starts there instead (an action); in DEFAULT, off the net
   (outside it, or in a hole), a new line starts there (`CutTool.off_net_start_at`). Disabled anywhere else.
+- In a project, "Guiding line" too: in DEFAULT, anywhere on the sheet (on the net too: there it's the only item), it
+  starts the guiding line (core/guide.py): at once at a vertex of the net or a guiding line's dot; else from
+  `PlaceVertexWindow` (on a cut, a fold line or the guiding line there is: its point there; elsewhere: both
+  coordinates). Disabled in other states, and while the ruler is active.
 - In a template (with `TemplateTool`), "Assign label" too, for the vertex under the mouse: what to do is the
   window's (`assign`). Disabled where there's no vertex, while the loop isn't closed yet, and while a vertex is dragged.
 
@@ -55,6 +59,9 @@ MOVE_ORIGIN = 2
 START_CUT_HERE = 3
 ASSIGN_VERTEX = 3
 
+# A project's fifth item.
+GUIDING_LINE = 4
+
 
 class SheetContextMenu(QObject):
     def __init__(
@@ -72,11 +79,17 @@ class SheetContextMenu(QObject):
         view.right_pressed.connect(self._on_right_pressed)
 
     def items(
-        self, placement: Placement | None, slope: Vec | None, vertex: Vec | None = None, start_here: bool = False
+        self,
+        placement: Placement | None,
+        slope: Vec | None,
+        vertex: Vec | None = None,
+        start_here: bool = False,
+        guide: bool = False,
     ) -> list[MenuItem]:
         """The menu's items: "Place a vertex" (disabled without a placement), "Set slope" (disabled without a segment),
         "Move the origin" (disabled without a drawn point), and in a project "Start cut from here" (disabled unless
-        `start_here`: on the first point's image), in a template "Assign label"."""
+        `start_here`: on the first point's image) and "Guiding line" (disabled unless `guide`), in a template "Assign
+        label"."""
         items = [
             MenuItem(tr("Place a vertex"), placement is not None),
             MenuItem(tr("Set slope"), slope is not None),
@@ -84,6 +97,7 @@ class SheetContextMenu(QObject):
         ]
         if isinstance(self._cut_tool, CutTool):
             items.append(MenuItem(tr("Start cut from here"), start_here))
+            items.append(MenuItem(tr("Guiding line"), guide))
         if self._assign is not None:
             assignable = isinstance(self._cut_tool, TemplateTool) and self._cut_tool.can_assign()
             items.append(MenuItem(tr("Assign label"), assignable and vertex is not None))
@@ -92,7 +106,17 @@ class SheetContextMenu(QObject):
     def items_at(self, x: float, y: float) -> list[MenuItem]:
         """The items for a right click at sheet point (x, y)."""
         tool = self._cut_tool
-        return self.items(tool.placement_at(x, y), tool.slope_at(x, y), tool.vertex_at(x, y), self._start_at(x, y))
+        return self.items(
+            tool.placement_at(x, y),
+            tool.slope_at(x, y),
+            tool.vertex_at(x, y),
+            self._start_at(x, y),
+            self._guide_at(x, y),
+        )
+
+    def _guide_at(self, x: float, y: float) -> bool:
+        """Can the guiding line start from (x, y)?"""
+        return isinstance(self._cut_tool, CutTool) and self._cut_tool.guide_start_at(x, y) is not None
 
     def _start_at(self, x: float, y: float) -> bool:
         """Can the cut line start from (x, y): its first point's image, or off the net in DEFAULT?"""
@@ -103,22 +127,28 @@ class SheetContextMenu(QObject):
         return any(item.enabled for item in self.items_at(x, y))
 
     def menu(
-        self, placement: Placement | None, slope: Vec | None, vertex: Vec | None = None, start_here: bool = False
+        self,
+        placement: Placement | None,
+        slope: Vec | None,
+        vertex: Vec | None = None,
+        start_here: bool = False,
+        guide: bool = False,
     ) -> ContextMenu:
         """The menu (`items`): the application's own (`ContextMenu`), not a system popup: on Wayland, one can't open
         while the drag's button is held."""
         window = self._view.window()
         assert window is not None
-        return ContextMenu(window, self.items(placement, slope, vertex, start_here))
+        return ContextMenu(window, self.items(placement, slope, vertex, start_here, guide))
 
     def _on_right_pressed(self, x: float, y: float) -> None:
         vertex = self._cut_tool.vertex_at(x, y)
         placement = self._cut_tool.placement_at(x, y)
         slope = self._cut_tool.slope_at(x, y)
         start_here = self._start_at(x, y)
-        if not any(item.enabled for item in self.items(placement, slope, vertex, start_here)):
+        guide = self._guide_at(x, y)
+        if not any(item.enabled for item in self.items(placement, slope, vertex, start_here, guide)):
             return  # nothing could be chosen: no menu
-        menu = self.menu(placement, slope, vertex, start_here)
+        menu = self.menu(placement, slope, vertex, start_here, guide)
         viewport = self._view.viewport()
         window = self._view.window()
         assert viewport is not None and window is not None
@@ -137,10 +167,21 @@ class SheetContextMenu(QObject):
             self.open_origin_window(vertex)
         elif chosen == START_CUT_HERE and start_here and isinstance(self._cut_tool, CutTool):
             self._cut_tool.start_here(x, y)
+        elif chosen == GUIDING_LINE and guide and isinstance(self._cut_tool, CutTool):
+            self.start_guide(x, y)
         elif chosen == ASSIGN_VERTEX and vertex is not None and self._assign is not None:
             self._assign(vertex)
         elif self._cut_tool.dragging:
             self._cut_tool.cancel_drag()
+
+    def start_guide(self, x: float, y: float) -> None:
+        """Right click -> Guiding line at sheet point (x, y): at once at a vertex or a dot, else from the window."""
+        assert isinstance(self._cut_tool, CutTool)
+        start = self._cut_tool.guide_start_at(x, y)
+        if isinstance(start, Placement):
+            self.open_window(start)
+        elif start is not None:
+            self._cut_tool.start_guide_at_point(start)
 
     def open_window(self, placement: Placement) -> bool:
         """The window for `placement`; whether the point was placed (if not, a drag ends with the point back)."""

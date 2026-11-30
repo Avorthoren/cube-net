@@ -11,6 +11,7 @@ from cube_net.core.body import CUBE
 from cube_net.core.cutting import MAX_POINTS_AFTER_FIRST, CutLine, CutPoint, LineProblem, TooLongKind
 from cube_net.core.editor import Editor, EditorState
 from cube_net.core.geometry import MAX_NUMBER_DIGITS, Axis, LongNumber, Part, Vec, digits, quantize
+from cube_net.core.guide import Guide
 from cube_net.core.labels import PointLabels, vertex_labels
 from cube_net.core.net import HalfEdge, Net, NetVertex, boundary_vertex_at, default_net, validate_net
 
@@ -1116,3 +1117,104 @@ class TestStartOffTheNet:
         assert editor.start_at(CutPoint(Vec(42, 60))) is None
         assert editor.click(v("42", "61.5"), None) is None  # out of the hole, onto the net
         assert positions(editor) == [Vec(42, 60), v("42", "61.5")]
+
+
+class TestGuidingLine:
+    """y = 12.5 across the cross's arm: dots at x = 10 and 13 (cuts) and x = 11 and 12 (fold lines)."""
+
+    def guided(self, net: Net) -> Editor:
+        editor = Editor(net)
+        assert editor.start_guide(v("8", "12.5")) is None
+        assert editor.finish_guide(v("9", "12.5")) is None
+        return editor
+
+    def test_two_actions_undone_and_redone(self, net: Net) -> None:
+        from cube_net.core.guide import Guide
+        from cube_net.core.history import ActionKind
+
+        editor = Editor(net)
+        assert editor.start_guide(v("8", "12.5")) is None
+        assert editor.state is EditorState.GUIDING and editor.guide_start == v("8", "12.5")
+        assert editor.finish_guide(v("9", "12.5")) is None
+        assert editor.state is EditorState.DEFAULT and editor.guide == Guide(v("8", "12.5"), Vec(1, 0))
+        assert [e.kind for e in editor.history.done_entries()] == [ActionKind.START_GUIDE, ActionKind.FINISH_GUIDE]
+        assert editor.undo() and editor.state is EditorState.GUIDING and editor.guide is None
+        assert editor.undo() and editor.state is EditorState.DEFAULT and editor.guide_start is None
+        assert editor.redo() and editor.redo() and editor.guide is not None
+
+    def test_refused_points(self, net: Net) -> None:
+        editor = Editor(net)
+        off = editor.start_guide(Vec(100, 100))
+        assert off is not None and off.problem is LineProblem.OFF_THE_SHEET
+        editor.start_guide(v("8", "12.5"))
+        same = editor.finish_guide(v("8", "12.5"))
+        assert same is not None and same.problem is LineProblem.NO_LENGTH
+        assert editor.state is EditorState.GUIDING
+
+    def test_with_a_slope(self, net: Net) -> None:
+        editor = Editor(net)
+        editor.start_guide(Vec(11, 14))
+        assert editor.finish_guide_with_slope(Vec(2, -1)) is None
+        assert editor.guide is not None and editor.guide.direction == Vec(2, -1)
+
+    def test_a_new_one_replaces_the_old_one_when_finished(self, net: Net) -> None:
+        editor = self.guided(net)
+        old = editor.guide
+        editor.start_guide(v("8", "13.5"))
+        assert editor.guide == old  # still there to snap to
+        editor.finish_guide(v("9", "13.5"))
+        assert editor.guide is not None and editor.guide.point == v("8", "13.5")
+
+    def test_its_second_point_snaps(self, net: Net, cut: Callable[[str], HalfEdge]) -> None:
+        from cube_net.core.guide import guide_dots
+
+        editor = self.guided(net)
+        dot = next(d for d in guide_dots(net, editor.guide) if d.position == v("11", "12.5"))  # type: ignore[arg-type]
+        editor.start_guide(v("15", "15"))
+        assert editor.guide_candidate(v("11.01", "12.49"), None, dot=dot) == v("11", "12.5")
+        assert editor.guide_candidate(v("11.6", "14.01"), cut("B_1-A_1")) == v("11.6", "14")
+        assert editor.guide_candidate(v("9.4", "12.51"), None, on_guide=True) == v("9.4", "12.5")
+        assert editor.guide_candidate(v("13", "14.2"), None, straight=True) == v("13", "15")
+
+    def test_the_cut_line_snaps_to_its_dots_and_to_it(self, net: Net) -> None:
+        from cube_net.core.guide import guide_dots
+
+        editor = self.guided(net)
+        assert editor.guide is not None
+        dots = {d.position: d for d in guide_dots(net, editor.guide)}
+        assert editor.click(v("10.01", "12.47"), None, dot=dots[v("10", "12.5")]) is None  # a cut's dot: starts there
+        assert editor.cut_line is not None and editor.cut_line.points[0].position == v("10", "12.5")
+        assert editor.cut_line.points[0].on_perimeter
+        assert editor.click(v("11.02", "12.5"), None, dot=dots[v("11", "12.5")]) is None  # a fold's dot
+        assert editor.cut_line.points[1].position == v("11", "12.5") and editor.cut_line.points[1].fold is not None
+        assert editor.click(v("11.5", "12.51"), None, on_guide=True) is None  # the line itself
+        assert positions(editor)[2] == v("11.5", "12.5")
+
+    def test_a_rearrangement_hides_it_and_undoing_it_brings_it_back(
+        self, net: Net, cut: Callable[[str], HalfEdge]
+    ) -> None:
+        editor = self.guided(net)
+        guide = editor.guide
+        editor.click(v("11.5", "13.99"), cut("B_1-A_1"))
+        editor.click(v("11.5", "13.5"), None)
+        editor.click(v("11.99", "13.5"), cut("D_1-B_1"))
+        split = editor.split()
+        glued = next(
+            c for c in split.net.boundary_edges() if c not in split.same_half_cuts and c not in split.line_edges
+        )
+        assert editor.glue(glued) is None and editor.state is EditorState.CUT_APPROVING
+        assert editor.guide is None
+        assert editor.undo() and editor.guide == guide
+
+    def test_dragged_points_snap_to_dots_and_to_it(self, editing: Editor) -> None:
+        """The corner cut of face 1 (from its top to its right side), with the guiding line x = 11.75: dots on the top
+        cut (11.75, 14) and on the fold line C_1-D_1 (11.75, 13)."""
+        from cube_net.core.guide import guide_dots
+
+        editing.guide = Guide(v("11.75", "8"), Vec(0, 1))
+        dots = {d.position: d for d in guide_dots(editing.net, editing.guide)}
+        top, fold = dots[v("11.75", "14")], dots[v("11.75", "13")]
+        assert editing.drag_target(0, v("11.74", "13.98"), dot=top).position == v("11.75", "14")
+        moved = editing.drag_target(1, v("11.76", "13.02"), dot=fold)
+        assert moved.position == v("11.75", "13") and moved.fold is fold.edge
+        assert editing.drag_target(1, v("11.76", "13.4"), on_guide=True).position == v("11.75", "13.4")

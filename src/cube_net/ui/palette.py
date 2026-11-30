@@ -130,6 +130,11 @@ DERIVED_POINT = QColor("#9E9E9E")
 # and edited (they can't be edited themselves; they follow their endpoint).
 COUNTERPART_IMAGE = QColor("#000000")
 
+# The guiding line (thin, straight across the sheet; and the segment to the mouse while it's being made), and the
+# dots where it crosses cuts and fold lines (as the counterpart images).
+GUIDE_LINE = QColor("#000000")
+GUIDE_DOT = QColor("#000000")
+
 # A part of a cut that can't be chosen for gluing: thin and black while the user hovers the perimeter in CUT_EDITING.
 USELESS_CUT = QColor("#000000")
 

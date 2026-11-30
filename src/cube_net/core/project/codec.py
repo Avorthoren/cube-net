@@ -22,6 +22,7 @@ from cube_net.core.body import CUBE, Body, BodyFace, StartPiece, SurfacePoint
 from cube_net.core.cutting import CutPoint, Rearranged
 from cube_net.core.editor import EditorSnapshot
 from cube_net.core.geometry import Rigid90, Vec
+from cube_net.core.guide import Guide
 from cube_net.core.history import ActionKind, History, HistoryEntry
 from cube_net.core.labels import PointLabels
 from cube_net.core.net import EdgeKind, HalfEdge, Net, NetInvariantError, NetVertex, Region, validate_net
@@ -35,11 +36,11 @@ from cube_net.core.style import Style, stored_name
 sys.set_int_max_str_digits(0)
 
 # Raise it whenever the format changes (and keep reading the older ones, if there's anything worth keeping).
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 
 # The older versions still read. 1: no origin (the states have the default one). 1 and 2: no kind, always the cube,
-# no face colours (the application fills them in).
-READ_VERSIONS = (1, 2, FORMAT_VERSION)
+# no face colours (the application fills them in). 1 to 3: no guiding line.
+READ_VERSIONS = (1, 2, 3, FORMAT_VERSION)
 
 # What a file of format 3 or later holds: a project (a template is the other kind).
 PROJECT_KIND = "project"
@@ -190,6 +191,14 @@ def _read_name(name: object) -> str:
     return name
 
 
+def _write_guide(guide: Guide) -> dict[str, Any]:
+    return {"point": write_vec(guide.point), "direction": write_vec(guide.direction)}
+
+
+def _read_guide(data: dict[str, Any]) -> Guide:
+    return Guide(read_vec(data["point"]), read_vec(data["direction"]))
+
+
 def _write_point(point: SurfacePoint) -> dict[str, Any]:
     return {"face": point.face, "local": write_vec(point.local)}
 
@@ -308,6 +317,8 @@ class _Encoder:
                     "rearranged": None if state.rearranged is None else self._rearrangement(state.rearranged),
                     "approved_cuts": state.approved_cuts,
                     "origin": write_origin(state.origin),
+                    "guide_start": None if state.guide_start is None else write_vec(state.guide_start),
+                    "guide": None if state.guide is None else _write_guide(state.guide),
                 }
             )
         return index
@@ -394,7 +405,17 @@ class _Decoder:
         points = None if data["points"] is None else tuple(self._cut_point(loaded, p) for p in data["points"])
         rearranged = None if data["rearranged"] is None else self._rearranged[data["rearranged"]]
         origin = read_origin(data.get("origin"))
-        return EditorSnapshot(loaded.net, points, rearranged, data["approved_cuts"], origin)
+        start = data.get("guide_start")  # (none before format 4)
+        guide = data.get("guide")
+        return EditorSnapshot(
+            loaded.net,
+            points,
+            rearranged,
+            data["approved_cuts"],
+            origin,
+            None if start is None else read_vec(start),
+            None if guide is None else _read_guide(guide),
+        )
 
     def _rearrangement(self, data: dict[str, Any]) -> Rearranged:
         loaded = self._nets[data["net"]]

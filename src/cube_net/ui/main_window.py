@@ -34,6 +34,7 @@ from cube_net.core.bounding import min_area_rectangle
 from cube_net.core.cutting import TooLong, slope_of
 from cube_net.core.editor import EditorSnapshot
 from cube_net.core.geometry import Box, Vec
+from cube_net.core.guide import Guide
 from cube_net.core.history import ActionKind, HistoryEntry
 from cube_net.core.labels import PointLabels
 from cube_net.core.net import Net, default_net
@@ -292,6 +293,7 @@ class MainWindow(QMainWindow):
         self.cut_tool = self.workspace.cut_tool
         self.cut_tool.point_added.connect(self._on_cut_point)
         self.cut_tool.edited.connect(self._on_cut_edited)
+        self.cut_tool.guide_edited.connect(self._on_guide_edited)
         self.cut_tool.line_changed.connect(self._update_vertex_labels)
         self.workspace.net_changed.connect(self._on_net_changed)
         self.cut_tool.glued.connect(self._on_glued)
@@ -497,6 +499,11 @@ class MainWindow(QMainWindow):
         line = self.editor.cut_line
         cut_points = [format_point(p.position) + ("p" if p.on_perimeter else "") for p in line.points] if line else []
         recorder.note("state", "cut", self.editor.state.value, *cut_points)  # "p": on the perimeter
+        guide, start = self.editor.guide, self.editor.guide_start
+        if guide is not None:
+            recorder.note("state", "guide", format_point(guide.point), format_point(guide.direction))
+        if start is not None:
+            recorder.note("state", "guide_start", format_point(start))
         history = self.editor.history
         recorder.note("state", "history", history.done_count, history.undone_count)
         if self.editor.rearranged is not None:
@@ -886,6 +893,14 @@ class MainWindow(QMainWindow):
     def _on_cut_edited(self, action: str, index: int, point: Vec) -> None:
         if self.recorder is not None:
             self.recorder.note("cut", action, index, format_point(point))
+
+    def _on_guide_edited(self, what: str, made: object) -> None:
+        if self.recorder is None:
+            return
+        if isinstance(made, Guide):
+            self.recorder.note("guide", what, format_point(made.point), format_point(made.direction))
+        elif isinstance(made, Vec):
+            self.recorder.note("guide", what, format_point(made))
 
     def _on_cut_rejected(self, point: Vec) -> None:
         if self.recorder is not None:

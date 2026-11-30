@@ -570,6 +570,30 @@ the line's first point moves to that image: the same point of the cube, on the o
 on from there. It's an action (a move of that point), undone and redone as any other. From there, the point it came from
 is the image, so the user can jump back and forth as often as they like.
 
+Guiding line (right click)
+In a project, the menu's fifth item, "Guiding line" (decided with the user on 2026-11-30). Enabled in DEFAULT anywhere
+on the sheet: outside the net, in a hole, on a cut, on a vertex, and inside the net, where it's the only enabled item
+(so a right click there opens the menu too). Disabled in other states, and while the ruler is active. Chosen:
+- on a vertex of the net (or a dot of the guiding line there is): the line starts there at once;
+- on a cut, a fold line or the guiding line there is: Place a vertex's window, with the other coordinate following;
+- elsewhere: Place a vertex's window with both coordinates typed.
+That's its first point, an action: the state is GUIDING (the mouse is a plain arrow; Escape does nothing, Ctrl+Z
+undoes). The first point shows as a small hollow circle (as a cut line's point off the net), as a black dot on a cut or
+a fold line, and not at all at a vertex (the vertex looks as always); a thin black segment goes from it to where a click
+would put the second point. The second point is made as a cut line's would be: a click (snapped to vertices, the dots,
+cuts, fold lines, the guiding line there is; SHIFT: horizontal or vertical), Place a vertex, or Set slope (the line
+gets that slope at once). It may be anywhere on the sheet, but not at the first point. That finishes it, another
+action: DEFAULT again, and the line is a thin black line straight across the whole sheet (no points shown). There's
+only one: a new one replaces the old one when it's finished (until then the old one stays, to snap to).
+Where it crosses a cut (of any perimeter cycle) or a fold line, other than at a vertex, there's a black dot, without a
+label. A dot grows to a vertex's size under the mouse, and the cut line snaps to it: to start or end the line, to place
+its points, to drag them. Its circle wins over the cut's and the fold line's hitboxes, so a click there lands exactly on
+it. Where it runs along a cut or a fold line, there are no dots: the line is drawn over that edge. The cut line also
+snaps to the guiding line itself (inside a hitbox as wide as a fold line's; cuts and fold lines win over it). A dot
+whose numbers are too long is shown, but using it is refused, with the usual message.
+A rearrangement (the click on a cut in CUT_EDITING) makes the guiding line go away; undone, it's back. It's saved with
+the project, with its two actions (project format version 4: older versions of the app can't open such files).
+
 Settings
 In the menu bar, to the right of Edit, there's "Settings": it opens a panel on the right side of the window, over the
 sheet (the sheet doesn't move, and the rest of it works as usual); clicking "Settings" again hides it. These are

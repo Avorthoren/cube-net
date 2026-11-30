@@ -22,7 +22,7 @@ from cube_net.ui.main_window import MainWindow, format_coordinates
 from cube_net.ui.sheet import net_style
 from cube_net.ui.sheet.move_origin_window import MoveOriginWindow
 from cube_net.ui.sheet.place_vertex_window import PlaceVertexWindow
-from cube_net.ui.sheet.sheet_context_menu import START_CUT_HERE
+from cube_net.ui.sheet.sheet_context_menu import GUIDING_LINE, PLACE_VERTEX, SET_SLOPE, START_CUT_HERE
 
 
 def make(qtbot: QtBot, tmp_path: Path) -> MainWindow:
@@ -280,7 +280,7 @@ class TestSetSlope:
 
         answer_menu(look)
         window.sheet_view.right_pressed.emit(11.5, 14 - inside(window))  # DEFAULT
-        assert items == [[True, False, False, False]]  # no point there to move the origin by
+        assert items == [[True, False, False, False, True]]  # no point there to move the origin by
 
     def test_set_while_cutting_said_and_escape_unlocks(self, qtbot: QtBot, tmp_path: Path) -> None:
         window = make(qtbot, tmp_path)
@@ -410,15 +410,15 @@ class TestMoveTheOrigin:
         view = window.sheet_view
         on_vertex = self.answer(close)
         view.right_pressed.emit(11.0, 13.0)
-        assert on_vertex == [[False, False, True, False]]
+        assert on_vertex == [[False, False, True, False, True]]
         menu = window.workspace.context_menu
-        assert menu is not None and not menu.offered_at(11.5, 13.5)  # nothing to choose there: no menu (2026-11-20)
+        assert menu is not None and menu.offered_at(11.5, 13.5)  # inside the net: Guiding line (2026-11-30)
         view.left_pressed.emit(11.5, 14 - inside(window))
         view.left_pressed.emit(11.5, 13.5)
         view.left_pressed.emit(12 - inside(window), 13.5)
         on_a_line_point = self.answer(close)
         view.right_pressed.emit(11.5, 13.5)  # CUT_EDITING, no drag: only this item
-        assert on_a_line_point == [[False, False, True, False]]
+        assert on_a_line_point == [[False, False, True, False, False]]
         assert not menu.offered_at(11.8, 13.2)  # CUT_EDITING away from the points: nothing to choose, no menu
         view.left_pressed.emit(11.5, 13.5)
         view.mouse_moved.emit(11.6, 13.6)
@@ -506,7 +506,7 @@ class TestStartCutFromHere:
         window = self.started(qtbot, tmp_path)
         on_image = self.items(window, 11.5, 10)
         assert on_image[START_CUT_HERE] == ("Start cut from here", True)
-        assert len(on_image) == START_CUT_HERE + 1  # a project has no Assign label
+        assert len(on_image) == GUIDING_LINE + 1  # a project has no Assign label
         beside = self.items(window, 11.5, 10 + 3 * inside(window) + 0.3)  # on the net, off the image
         assert beside[START_CUT_HERE] == ("Start cut from here", False)
 
@@ -563,9 +563,9 @@ class TestStartOffTheNet:
 
     def test_the_menu_opens_there(self, qtbot: QtBot, tmp_path: Path) -> None:
         window = make(qtbot, tmp_path)
-        assert self.items(window, 11.5, 14.5) == [True, False, False, True]  # Place a vertex, Start cut from here
+        assert self.items(window, 11.5, 14.5) == [True, False, False, True, True]  # and Guiding line
         menu = window.workspace.context_menu
-        assert menu is not None and not menu.offered_at(11.5, 13.5)  # on the net: still no menu
+        assert menu is not None and menu.offered_at(11.5, 13.5)  # on the net: Guiding line only
 
     def test_start_cut_from_here(self, qtbot: QtBot, tmp_path: Path) -> None:
         window = make(qtbot, tmp_path)
@@ -615,3 +615,137 @@ class TestStartOffTheNet:
         window.sheet_view.right_pressed.emit(11.5, 14.5)
         assert said == ["Cut should not start inside the network."]
         assert window.editor.cut_line is None
+
+
+class TestGuidingLine:
+    """Right click -> Guiding line (DEFAULT), on the cross: y = 12.5 across its arm has dots at x = 10, 13 (cuts) and
+    x = 11, 12 (fold lines)."""
+
+    @staticmethod
+    def pick(item: int) -> list[list[bool]]:
+        enabled: list[list[bool]] = []
+
+        def go(menu: ContextMenu) -> None:
+            enabled.append([i.enabled for i in menu.items])
+            QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.item_rect(item).center())
+
+        QTimer.singleShot(0, lambda: go(open_menu()))
+        return enabled
+
+    @staticmethod
+    def typed(y: tuple[str, str] | None = None, x: tuple[str, str] | None = None) -> list[bool]:
+        """Type into Place a vertex and place; tells which coordinates could be typed (y, x)."""
+        typeable: list[bool] = []
+
+        def act(dialog: PlaceVertexWindow) -> None:
+            typeable.extend([dialog.y.numerator.isEnabled(), dialog.x.numerator.isEnabled()])
+            for row, value in ((dialog.y, y), (dialog.x, x)):
+                if value is not None:
+                    row.numerator.setText(value[0])
+                    row.denominator.setText(value[1])
+            dialog.place_button.click()
+
+        answer_window(act)
+        return typeable
+
+    def guided(self, qtbot: QtBot, tmp_path: Path) -> MainWindow:
+        window = make(qtbot, tmp_path)
+        self.typed(y=("25", "2"), x=("8", "1"))
+        self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(8.0, 12.0)  # off the net: both coordinates typed
+        assert window.editor.guide_start == Vec(8, F(25, 2))
+        window.sheet_view.left_pressed.emit(9.0, 12.5)
+        guide = window.editor.guide
+        assert guide is not None and guide.contains(Vec(0, F(25, 2))) and guide.direction.y == 0
+        return window
+
+    def test_inside_the_net_it_is_the_only_item(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        self.typed(y=("27", "2"), x=("47", "4"))
+        enabled = self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(11.75, 13.5)  # inside face 1
+        assert enabled == [[False, False, False, False, True]]
+        assert window.editor.state is EditorState.GUIDING and window.editor.guide_start == Vec(F(47, 4), F(27, 2))
+
+    def test_at_a_vertex_at_once(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(11.0, 13.0)  # C_1, inside the net
+        assert window.editor.guide_start == Vec(11, 13)
+
+    def test_on_a_cut_one_coordinate(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        typeable = self.typed(x=("23", "2"))
+        self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(11.3, 14 - inside(window))  # the top cut of face 1
+        assert window.editor.guide_start == Vec(F(23, 2), 14)
+        assert typeable.count(True) == 1  # y follows from x
+
+    def test_a_click_set_slope_or_place_a_vertex_finishes_it(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.guided(qtbot, tmp_path)  # a click
+        self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(11.0, 13.0)
+        answer_slope("1", "2")
+        self.pick(SET_SLOPE)
+        window.sheet_view.right_pressed.emit(14.0, 14.0)
+        assert window.editor.state is EditorState.DEFAULT
+        assert window.editor.guide is not None and window.editor.guide.direction == Vec(2, 1)
+        self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(11.0, 13.0)
+        self.typed(y=("16", "1"), x=("15", "1"))
+        self.pick(PLACE_VERTEX)
+        window.sheet_view.right_pressed.emit(15.0, 17.5)  # off the guiding line there is (else bound to it)
+        assert window.editor.guide is not None and window.editor.guide.direction == Vec(4, 3)
+
+    def test_undone_step_by_step(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.guided(qtbot, tmp_path)
+        window.undo_action.trigger()
+        assert window.editor.state is EditorState.GUIDING and window.cut_tool.guide_item.dots() == ()
+        window.undo_action.trigger()
+        assert window.editor.state is EditorState.DEFAULT and window.editor.guide_start is None
+        window.redo_action.trigger()
+        window.redo_action.trigger()
+        assert len(window.cut_tool.guide_item.dots()) == 4
+
+    def test_its_dots_grow_and_the_cut_snaps_to_them(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.guided(qtbot, tmp_path)
+        view, item = window.sheet_view, window.cut_tool.guide_item
+        near = 2 / view.scale_factor()  # 2 pixels away
+        view.mouse_moved.emit(10.0 + near, 12.5 + near)
+        assert item.hovered_dot() == Vec(10, F(25, 2))
+        view.left_pressed.emit(10.0 + near, 12.5 + near)  # on the cut there, but the dot wins
+        line = window.editor.cut_line
+        assert line is not None and line.points[0].position == Vec(10, F(25, 2)) and line.points[0].on_perimeter
+        view.left_pressed.emit(11.0 + near, 12.5 - near)  # the dot on the fold line x = 11
+        assert line.points[1].position == Vec(11, F(25, 2)) and line.points[1].fold is not None
+        view.left_pressed.emit(11.5, 12.5 + near)  # the guiding line itself
+        assert line.points[2].position == Vec(F(23, 2), F(25, 2))
+
+    def test_the_mouse_is_an_arrow_while_it_is_made(self, qtbot: QtBot, tmp_path: Path) -> None:
+        from cube_net.ui.sheet.cursors import CursorKind
+
+        window = make(qtbot, tmp_path)
+        self.pick(GUIDING_LINE)
+        window.sheet_view.right_pressed.emit(11.0, 13.0)
+        assert window.cut_tool.cursor_at(11.5, 14.0) is CursorKind.ARROW
+        assert window.cut_tool.claims(30.0, 30.0)  # any click makes it: no panning
+
+    def test_gone_when_glued_and_back_when_undone(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.guided(qtbot, tmp_path)
+        view = window.sheet_view
+        view.left_pressed.emit(11.5, 14 - inside(window))
+        view.left_pressed.emit(11.5, 13.5)
+        view.left_pressed.emit(12 - inside(window), 13.5)
+        assert window.editor.state is EditorState.CUT_EDITING
+        view.left_pressed.emit(11.75, 10 + inside(window))  # the bottom cut of face 5, beyond the image: glue
+        assert window.editor.state is EditorState.CUT_APPROVING
+        assert window.cut_tool.guide_item.across() is None
+        window.undo_action.trigger()
+        assert window.cut_tool.guide_item.across() is not None
+
+    def test_disabled_while_cutting(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        window.sheet_view.left_pressed.emit(11.5, 14 - inside(window))
+        menu = window.workspace.context_menu
+        assert menu is not None
+        assert [i.enabled for i in menu.items_at(11.5, 13.5)][GUIDING_LINE] is False

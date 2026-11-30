@@ -117,6 +117,7 @@ RUSSIAN: dict[str, str] = {
     ),
     "vertex {name} of the glued half ({at})": "вершину {name} приклеенной половины ({at})",
     "the origin ({at})": "начало координат ({at})",
+    "a point of the guiding line ({at})": "точку направляющей ({at})",
     "the point where the hole's side crosses fold {segment} ({at})": (
         "точку, где сторона отверстия пересекает линию сгиба {segment} ({at})"
     ),
@@ -181,6 +182,7 @@ RUSSIAN: dict[str, str] = {
     ),
     "Place": "Поставить",
     "Start cut from here": "Начать разрез здесь",
+    "Guiding line": "Направляющая",
     "Move the origin": "Сдвинуть начало координат",
     "Move": "Сдвинуть",
     "Coordinates of the point were set to:": "Координаты точки были изменены на:",

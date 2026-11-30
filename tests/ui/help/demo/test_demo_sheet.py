@@ -95,7 +95,7 @@ def test_a_right_click_opens_the_sheets_menu_there(qtbot: QtBot) -> None:
     play(sheet, [*CUTTING, RightClick()])
     menu = sheet.menu
     assert menu is not None and menu.isVisible()
-    assert [item.enabled for item in menu.items] == [True, True, False, False]  # no drawn point, no image
+    assert [item.enabled for item in menu.items] == [True, True, False, False, False]  # no drawn point, no image
     play(sheet, [ToItem(PLACE_VERTEX)])
     assert menu.current() == PLACE_VERTEX  # highlighted under the mouse
     assert sheet.pointer.kind() is CursorKind.ARROW

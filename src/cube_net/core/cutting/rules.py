@@ -41,6 +41,9 @@ class LineProblem(Enum):
     # a hole: right click -> Start cut from here).
     START_ON_THE_NET = "start on the net"
 
+    # A point of the guiding line is off the sheet.
+    OFF_THE_SHEET = "off the sheet"
+
     # At one of its points on the perimeter, the line neither goes into the net nor comes out of it.
     NOT_THROUGH = "not through"
 

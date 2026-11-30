@@ -36,6 +36,7 @@ END = "the cut's end on segment {segment} ({at})"
 FOLD_CROSSING = "the point where the cut crosses fold {segment} ({at})"
 GLUED = "vertex {name} of the glued half ({at})"
 ORIGIN = "the origin ({at})"
+GUIDE = "a point of the guiding line ({at})"
 HOLE_CROSSING = "the point where the hole's side crosses fold {segment} ({at})"
 
 
@@ -72,6 +73,8 @@ def project_too_long_text(found: TooLong, net: Net, labels: PointLabels, origin:
             point = tr(GLUED, name=name(found.vertex) if found.vertex is not None else "?", at=at)
         case TooLongKind.ORIGIN:
             point = tr(ORIGIN, at=at)
+        case TooLongKind.GUIDE:
+            point = tr(GUIDE, at=at)
     return too_long_text(point, found.number)
 
 

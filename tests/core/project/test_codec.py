@@ -17,6 +17,7 @@ from project_checks import (
     entry_contents,
     named_labels,
     net_contents,
+    new_project_editor,
     project_of,
     round_trip,
     starts_at_a_vertex_and_crosses_a_fold,
@@ -399,7 +400,7 @@ class TestOrigin:
 class TestBodies:
     def test_a_project_of_the_cube(self) -> None:
         data = encode_project(project_of(editing()))
-        assert (data["format_version"], data["kind"], data["body"]) == (3, "project", "cube")
+        assert (data["format_version"], data["kind"], data["body"]) == (4, "project", "cube")
         assert round_trip(project_of(editing())).state.net.body is CUBE
 
     @pytest.mark.parametrize("body_name", ["long_box", "pinwheel_box", "pillow", "flat_pillow"])
@@ -476,3 +477,26 @@ class TestBodies:
         damage(data)
         with pytest.raises(ProjectFileError, match="damaged"):
             decode_project(data)
+
+
+class TestGuidingLine:
+    def test_it_and_its_actions_are_saved(self) -> None:
+        from cube_net.core.guide import Guide
+        from cube_net.core.history import ActionKind
+
+        editor = new_project_editor()
+        assert editor.start_guide(Vec(F(23, 2), F(29, 2))) is None
+        assert editor.finish_guide(Vec(F(25, 2), F(27, 2))) is None
+        loaded = round_trip(project_of(editor))
+        assert loaded.state.guide == Guide(Vec(F(23, 2), F(29, 2)), Vec(1, -1))
+        kinds = [entry.kind for entry in loaded.history.done_entries()]
+        assert kinds == [ActionKind.START_GUIDE, ActionKind.FINISH_GUIDE]
+        assert loaded.history.done_entries()[0].after.guide_start == Vec(F(23, 2), F(29, 2))
+
+    def test_a_file_without_it_loads(self) -> None:
+        data = encode_project(project_of(editing()))
+        for state in data["states"]:
+            del state["guide_start"], state["guide"]
+        data["format_version"] = 3
+        loaded = decode_project(data)
+        assert loaded.state.guide is None and loaded.state.guide_start is None

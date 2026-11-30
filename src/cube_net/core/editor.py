@@ -19,6 +19,9 @@ CUT_EDITING   click a segment's middle      -> a new point there
               click a cut                   -> the half with its counterpart moves onto it -> CUT_APPROVING
                                                (rejected if the counterpart is in the same half)
 CUT_APPROVING approve (if the halves don't overlap) -> they are glued for good: the new net -> DEFAULT
+DEFAULT       right click -> Guiding line   -> its first point                        -> GUIDING
+GUIDING       click, Place a vertex, Set slope -> the guiding line is made (core/guide.py) -> DEFAULT
+              (a rearrangement makes it go away; the cut line snaps to it and to its dots)
 any state     move the origin               -> the coordinates shown and typed are shifted (`Origin`)
 
 Every one of these changes is an action that can be undone and redone (see `History`).
@@ -63,10 +66,12 @@ from cube_net.core.cutting import (
     start_problem,
     straighten,
 )
-from cube_net.core.geometry import Vec
+from cube_net.core.geometry import Box, Vec
+from cube_net.core.guide import Guide, GuideDot
 from cube_net.core.history import ActionKind, History
 from cube_net.core.net import HalfEdge, Net, NetVertex, boundary_edge_from
 from cube_net.core.origin import DEFAULT_ORIGIN, Origin
+from cube_net.core.sheet import sheet_box
 
 
 class EditorState(Enum):
@@ -74,6 +79,9 @@ class EditorState(Enum):
     CUTTING = "cutting"
     CUT_EDITING = "cut_editing"
     CUT_APPROVING = "cut_approving"
+
+    # The guiding line's first point is placed: the next click (or Place a vertex, or Set slope) finishes it.
+    GUIDING = "guiding"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +96,12 @@ class EditorSnapshot:
 
     # The origin of the coordinates shown and typed.
     origin: Origin = DEFAULT_ORIGIN
+
+    # The guiding line's first point, while it's being made (GUIDING).
+    guide_start: Vec | None = None
+
+    # The guiding line, once it's made (until a rearrangement).
+    guide: Guide | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +137,10 @@ class Editor:
         # The origin of the coordinates shown and typed.
         self.origin = Origin()
 
+        # The guiding line's first point while it's being made, and the guiding line once it's made (core/guide.py).
+        self.guide_start: Vec | None = None
+        self.guide: Guide | None = None
+
         self.history: History[EditorSnapshot] = History()
 
     @property
@@ -130,7 +148,7 @@ class Editor:
         if self.rearranged is not None:
             return EditorState.CUT_APPROVING
         if self.cut_line is None:
-            return EditorState.DEFAULT
+            return EditorState.DEFAULT if self.guide_start is None else EditorState.GUIDING
         return EditorState.CUT_EDITING if self._closed(tuple(self.cut_line.points)) else EditorState.CUTTING
 
     def real_cut(self) -> RealCut | None:
@@ -183,21 +201,32 @@ class Editor:
         fold: HalfEdge | None = None,
         straight: bool = False,
         slope: Vec | None = None,
+        dot: GuideDot | None = None,
+        on_guide: bool = False,
     ) -> CutPoint:
-        """The point a click at `p` would create: exactly at `vertex`, on `cut` or `fold` (the closest point of it), or
-        at `p` inside the net. `straight` (SHIFT, while cutting): the new segment is horizontal or vertical. `slope` (a
-        locked slope, while cutting: a direction, not zero): the new segment goes that way, and wins over `straight`."""
+        """The point a click at `p` would create: exactly at `vertex` or `dot` (where the guiding line crosses a cut or
+        a fold), on `cut` or `fold` (the closest point of it), on the guiding line (`on_guide`: the mouse is on it), or
+        at `p`. `straight` (SHIFT, while cutting): the new segment is horizontal or vertical. `slope` (a locked slope,
+        while cutting: a direction, not zero): the new segment goes that way, and wins over `straight`."""
         if slope is not None and self.cut_line is not None:
             return self._sloped_point(self.cut_line.last.position, slope, p, cut, vertex, fold)
         if straight and self.cut_line is not None:
             return self._straight_point(self.cut_line.last.position, p, cut, vertex, fold)
+        if dot is not None and vertex is None:
+            return self._point_at_dot(dot)
         if cut is not None and vertex is None:
             return self._point_on_cut(project_onto(cut, p), cut)
         if vertex is not None:
             return self._point_at_vertex(vertex)
         if fold is not None:
             return CutPoint(project_onto(fold, p), fold=fold)
+        if on_guide and self.guide is not None:
+            return CutPoint(self.guide.nearest(p))
         return CutPoint(p)
+
+    def _point_at_dot(self, dot: GuideDot) -> CutPoint:
+        """The line's point exactly at `dot`: on its cut, or on its fold line."""
+        return self._point_on_cut(dot.position, dot.edge) if dot.on_perimeter else CutPoint(dot.position, fold=dot.edge)
 
     def _point_at_vertex(self, vertex: NetVertex) -> CutPoint:
         return CutPoint(vertex.position, boundary_edge_from(self.net, vertex), vertex)
@@ -270,24 +299,108 @@ class Editor:
         fold: HalfEdge | None = None,
         straight: bool = False,
         slope: Vec | None = None,
+        dot: GuideDot | None = None,
+        on_guide: bool = False,
     ) -> Rejection | None:
-        """A left click at sheet point `p`; `vertex`, `cut` and `fold` are what the click hit, if anything. `straight`,
-        `slope`: see `candidate`.
+        """A left click at sheet point `p`; `vertex`, `cut`, `fold`, `dot` and `on_guide` are what the click hit, if
+        anything. `straight`, `slope`: see `candidate`. In GUIDING, see `finish_guide`.
 
         Returns a `Rejection` if the click would break the rules; None if it was accepted or means nothing here.
         """
-        on_perimeter = vertex is not None or cut is not None
+        on_perimeter = vertex is not None or cut is not None or (dot is not None and dot.on_perimeter)
         match self.state:
             case EditorState.DEFAULT:
                 if on_perimeter:
                     before = self.snapshot()
-                    self.cut_line = CutLine([self.candidate(p, cut, vertex)])
+                    self.cut_line = CutLine([self.candidate(p, cut, vertex, dot=dot)])
                     return self._commit(ActionKind.ADD_POINT, before, made=(0,))
                 return None
             case EditorState.CUTTING:
-                return self._extend(self.candidate(p, cut, vertex, fold, straight, slope))
+                return self._extend(self.candidate(p, cut, vertex, fold, straight, slope, dot, on_guide))
+            case EditorState.GUIDING:
+                return self.finish_guide(self.guide_candidate(p, cut, vertex, fold, straight, dot, on_guide))
             case _:
                 return None
+
+    # --- the guiding line (core/guide.py) ------------------------------------------------------------------------
+
+    def sheet(self) -> Box:
+        """The sheet the net lies on (where the guiding line's points may be)."""
+        return sheet_box(v.position for v in self.net.vertices)
+
+    def guide_candidate(
+        self,
+        p: Vec,
+        cut: HalfEdge | None,
+        vertex: NetVertex | None = None,
+        fold: HalfEdge | None = None,
+        straight: bool = False,
+        dot: GuideDot | None = None,
+        on_guide: bool = False,
+    ) -> Vec:
+        """GUIDING: the guiding line's second point a click at `p` would make: exactly at `vertex` or `dot`, on `cut`
+        or `fold` (the closest point of it), on the guiding line there is (`on_guide`), or at `p`. `straight` (SHIFT):
+        straight across or up from the first point."""
+        assert self.guide_start is not None
+        if straight:
+            return straighten(self.guide_start, p)
+        if vertex is not None:
+            return vertex.position
+        if dot is not None:
+            return dot.position
+        for edge in (cut, fold):
+            if edge is not None:
+                return project_onto(edge, p)
+        if on_guide and self.guide is not None:
+            return self.guide.nearest(p)
+        return p
+
+    def _guide_problem(self, p: Vec) -> Rejection | None:
+        """Why the guiding line can't have a point at `p`: off the sheet, or numbers too long."""
+        if not self.sheet().contains(p):
+            return Rejection(((p, p),), problem=LineProblem.OFF_THE_SHEET)
+        found = point_too_long(TooLongKind.GUIDE, p)
+        return None if found is None else Rejection(((p, p),), too_long=found)
+
+    def start_guide(self, p: Vec) -> Rejection | None:
+        """DEFAULT: a guiding line starts at `p` (right click -> Guiding line): GUIDING. An action. Refused off the
+        sheet, or if its numbers are too long. The guiding line there is stays until the new one is finished."""
+        if self.state is not EditorState.DEFAULT:
+            raise ValueError(f"a guiding line starts in DEFAULT, not in {self.state.name}")
+        rejection = self._guide_problem(p)
+        if rejection is not None:
+            return rejection
+        before = self.snapshot()
+        self.guide_start = p
+        self._record(ActionKind.START_GUIDE, before)
+        return None
+
+    def finish_guide(self, p: Vec) -> Rejection | None:
+        """GUIDING: the guiding line goes through its first point and `p` (instead of the one there was): DEFAULT
+        again. An action. Refused at the first point, off the sheet, or if its numbers are too long."""
+        start = self._guiding()
+        if p == start:
+            return Rejection(((p, p),), problem=LineProblem.NO_LENGTH)
+        rejection = self._guide_problem(p)
+        if rejection is not None:
+            return rejection
+        return self._finish_guide(Guide(start, p - start))
+
+    def finish_guide_with_slope(self, direction: Vec) -> Rejection | None:
+        """GUIDING: the guiding line goes through its first point that way (right click -> Set slope): DEFAULT again.
+        An action."""
+        return self._finish_guide(Guide(self._guiding(), direction))
+
+    def _guiding(self) -> Vec:
+        if self.state is not EditorState.GUIDING or self.guide_start is None:
+            raise ValueError(f"a guiding line is finished in GUIDING, not in {self.state.name}")
+        return self.guide_start
+
+    def _finish_guide(self, guide: Guide) -> Rejection | None:
+        before = self.snapshot()
+        self.guide_start, self.guide = None, guide
+        self._record(ActionKind.FINISH_GUIDE, before)
+        return None
 
     def start_at(self, point: CutPoint) -> Rejection | None:
         """DEFAULT: the line starts at `point`, exactly there (typed coordinates: nothing is rounded): on a cut, or off
@@ -374,12 +487,16 @@ class Editor:
         current: CutPoint | None = None,
         straight: bool = False,
         slope: Vec | None = None,
+        dot: GuideDot | None = None,
+        on_guide: bool = False,
     ) -> CutPoint:
         """Where point i goes when dragged to `p`; `current` is where the drag has brought it so far.
 
-        An inner point goes to `p`, or onto `fold` if the mouse is in that fold's hitbox. An endpoint goes to the
-        perimeter `vertex` if the mouse is in its circle; otherwise it walks along the perimeter from `current` towards
-        `p`, passing vertices on the way, and stops where it gets no closer.
+        An inner point goes to `p`, or exactly to `dot` (where the guiding line crosses a cut or a fold) if the mouse
+        is on it, or onto `fold` if the mouse is in that fold's hitbox, or onto the guiding line (`on_guide`). An
+        endpoint goes to the perimeter `vertex` if the mouse is in its circle, or to `dot` if that's on a cut;
+        otherwise it walks along the perimeter from `current` towards `p`, passing vertices on the way, and stops where
+        it gets no closer. (A first point off the net goes as an inner one.)
 
         `straight` (SHIFT): the segment from the previous point is horizontal or vertical (the first point has none, so
         it goes as usual). The last point then goes to the point of the perimeter closest to `p` that allows that.
@@ -404,9 +521,15 @@ class Editor:
                 return current if current is not None else line.points[i]
             return self._point_on_cut(*found)
         if line.points[i].edge is None:
-            return CutPoint(project_onto(fold, p), fold=fold) if fold is not None else CutPoint(p)
+            if dot is not None:
+                return self._point_at_dot(dot)
+            if fold is not None:
+                return CutPoint(project_onto(fold, p), fold=fold)
+            return CutPoint(self.guide.nearest(p)) if on_guide and self.guide is not None else CutPoint(p)
         if vertex is not None:
             return self._point_at_vertex(vertex)
+        if dot is not None and dot.on_perimeter:
+            return self._point_at_dot(dot)
         point = current if current is not None else line.points[i]
         while True:
             target = self._closest_on_adjacent_cuts(point, p)
@@ -464,6 +587,7 @@ class Editor:
             return Rejection(((clicked.origin.position, clicked.destination.position),))
         before = self.snapshot()
         self.rearranged = rearranged
+        self.guide = None  # the net moves: the guiding line means nothing any more (undone, it's back)
         return self._commit(ActionKind.REARRANGE, before, forget_on_undo=not rearranged.valid)
 
     def approve(self) -> None:
@@ -512,7 +636,9 @@ class Editor:
     def snapshot(self) -> EditorSnapshot:
         """The editor's state as it is now."""
         points = tuple(self.cut_line.points) if self.cut_line is not None else None
-        return EditorSnapshot(self.net, points, self.rearranged, self.approved_cuts, self.origin)
+        return EditorSnapshot(
+            self.net, points, self.rearranged, self.approved_cuts, self.origin, self.guide_start, self.guide
+        )
 
     def load(self, state: EditorSnapshot, history: History[EditorSnapshot]) -> None:
         """Continue from a state and a history saved earlier."""
@@ -525,6 +651,7 @@ class Editor:
         self.rearranged = state.rearranged
         self.approved_cuts = state.approved_cuts
         self.origin = state.origin
+        self.guide_start, self.guide = state.guide_start, state.guide
         self._split = None
 
     def _record(self, kind: ActionKind, before: EditorSnapshot, forget_on_undo: bool = False) -> None:

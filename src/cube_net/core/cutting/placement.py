@@ -194,6 +194,12 @@ class Action(Enum):
     # CUT_EDITING: the point being dragged goes there.
     MOVE = "move"
 
+    # DEFAULT, right click -> Guiding line: the guiding line's first point (anywhere on the sheet).
+    GUIDE_START = "guide start"
+
+    # GUIDING: the guiding line's second point.
+    GUIDE_END = "guide end"
+
 
 @dataclass(frozen=True)
 class Placement:

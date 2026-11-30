@@ -37,7 +37,7 @@ from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
 
-from cube_net.core.cutting import CutPoint, LineProblem, TooLong, start_problem, straighten
+from cube_net.core.cutting import CutPoint, LineProblem, TooLong, project_onto, start_problem, straighten
 from cube_net.core.cutting.placement import (
     Action,
     Constraint,
@@ -49,6 +49,7 @@ from cube_net.core.cutting.placement import (
 )
 from cube_net.core.editor import Editor, EditorState, Rejection
 from cube_net.core.geometry import Vec, quantize
+from cube_net.core.guide import GuideDot
 from cube_net.core.net import HalfEdge, NetVertex, boundary_edge_at
 from cube_net.core.origin import Origin
 from cube_net.core.sheet import SHEET_MARGIN
@@ -59,6 +60,7 @@ from cube_net.ui.sheet.approve_button_item import ApproveButtonItem
 from cube_net.ui.sheet.cursors import CursorKind
 from cube_net.ui.sheet.cut_hover import cut_hitbox, fold_target, perimeter_target
 from cube_net.ui.sheet.cut_line_item import CutLineItem
+from cube_net.ui.sheet.guide_item import GuideItem
 from cube_net.ui.sheet.ruler_tool import RulerTool
 from cube_net.ui.sheet.sheet_view import SheetView
 from cube_net.ui.too_long_message import REJECTED
@@ -102,6 +104,9 @@ class CutTool(QObject):
     # The origin of the coordinates shown and typed changed (moved, undone, redone, another project).
     origin_changed = pyqtSignal()
 
+    # The guiding line was started ("start", its first point) or finished ("finish", the `Guide`) by the user.
+    guide_edited = pyqtSignal(str, object)
+
     def __init__(self, view: SheetView, editor: Editor, ruler: RulerTool) -> None:
         super().__init__(view)
         self._view = view
@@ -120,6 +125,8 @@ class CutTool(QObject):
         scene.addItem(self.item)
         self.approve_button = ApproveButtonItem()
         scene.addItem(self.approve_button)
+        self.guide_item = GuideItem()
+        scene.addItem(self.guide_item)
         self._flash_timer = QTimer(self)
         self._flash_timer.setSingleShot(True)
         self._flash_timer.setInterval(FLASH_MS)
@@ -174,7 +181,11 @@ class CutTool(QObject):
 
     def lock_slope(self, direction: Vec) -> None:
         """Lock the current segment's slope (`direction`, not zero): until the point is placed (CUTTING) or the drag
-        ends."""
+        ends. GUIDING: the guiding line goes that way from its first point, and it's made."""
+        if self._editor.state is EditorState.GUIDING:
+            self._editor.finish_guide_with_slope(direction)
+            self._after_guide("finish")
+            return
         self._slope = direction
         self.slope_changed.emit(direction)
         self._follow_mouse()
@@ -218,9 +229,9 @@ class CutTool(QObject):
                 return None
             direction = (self._drag_target or line.points[i]).position - line.points[i - 1].position
         elif self._editor.state is EditorState.CUTTING and line is not None:
-            p, cut, vertex, fold = self._hit(x, y)
-            target = self._editor.candidate(p, cut, vertex, fold, self._straight(), self._slope)
-            direction = target.position - line.last.position
+            direction = self._target(x, y).position - line.last.position
+        elif self._editor.state is EditorState.GUIDING and self._editor.guide_start is not None:
+            direction = self._guide_target(x, y) - self._editor.guide_start
         else:
             return None
         return None if direction == Vec(0, 0) else direction
@@ -310,6 +321,9 @@ class CutTool(QObject):
         self.item.set_show_midpoints(self._editor.state is EditorState.CUT_EDITING)
         # The image under the mouse may have come or gone (the line started from it: the old start is the image now).
         self.item.set_hovered_image(None if self._mouse is None else self.start_image_at(*self._mouse))
+        editor = self._editor
+        self.guide_item.set_state(editor.net, editor.guide, editor.guide_start, editor.sheet())
+        self._hover_dot()
         rearranged = self._editor.rearranged
         if rearranged is None:
             self.approve_button.set_state(None, False)
@@ -338,12 +352,16 @@ class CutTool(QObject):
                 or self._midpoint_at(x, y) is not None
                 or self._glue_target(x, y) is not None
             )
+        if state is EditorState.GUIDING:
+            return True  # a click anywhere on the sheet makes the guiding line
         net = self._editor.net
         vertex, cut = perimeter_target(self._view, net, x, y)
+        dot = self._dot_at(x, y)
         if state is EditorState.CUTTING:
             p, _, near, _ = self._hit(x, y)
-            return near is not None or net.contains(p)  # a click on the net adds a point
-        return vertex is not None or cut is not None  # DEFAULT: only the perimeter can start a line
+            return near is not None or dot is not None or net.contains(p)  # a click on the net adds a point
+        # DEFAULT: only the perimeter can start a line (a guiding line's dot on it too)
+        return vertex is not None or cut is not None or (dot is not None and dot.on_perimeter)
 
     def cursor_at(self, x: float, y: float) -> CursorKind:
         """What the mouse at sheet point (x, y) shows: what a click there would do (docs/idea.txt). Nothing special
@@ -353,6 +371,8 @@ class CutTool(QObject):
         if self.dragging:
             return CursorKind.PENCIL
         state = self._editor.state
+        if state is EditorState.GUIDING:
+            return CursorKind.ARROW
         if state is EditorState.CUT_APPROVING:
             return CursorKind.BUTTON if self._on_approve_button(x, y) else CursorKind.ARROW
         if state is EditorState.CUT_EDITING:
@@ -400,13 +420,17 @@ class CutTool(QObject):
         if i is not None:
             return others[i]
         state = self._editor.state
+        if state is EditorState.GUIDING and not self._ruler.active:
+            snapped = self._guide_target(x, y)
+            return snapped if snapped != self._editor.origin.quantize(x, y) else None
         if self._ruler.active or state not in (EditorState.DEFAULT, EditorState.CUTTING):
             return None
-        p, cut, vertex, fold = self._hit(x, y)
         cutting = state is EditorState.CUTTING
-        target = self._editor.candidate(p, cut, vertex, fold, self._straight(), self._slope if cutting else None)
+        target = self._target(x, y, self._slope if cutting else None)
         if target.on_perimeter or (cutting and target.fold is not None):
             return target.position
+        if cutting and self._near_guide(x, y) and target.position != self._editor.origin.quantize(x, y):
+            return target.position  # snapped to the guiding line
         return None
 
     def vertex_at(self, x: float, y: float) -> Vec | None:
@@ -422,6 +446,9 @@ class CutTool(QObject):
         (crossings with fold lines, the endpoints' counterpart images)."""
         positions = [point.position for point in self.item.points()] + self.item.crossings() + self.item.images()
         positions += [entry.position for entry in self.item.entries()]
+        positions += [dot.position for dot in self.guide_item.dots()]
+        if self._editor.guide_start is not None:
+            positions.append(self._editor.guide_start)
         positions += [vertex.position for vertex in self._editor.display_net.vertices]
         i = self._closest(x, y, positions, net_style.VERTEX_RADIUS_PX)
         return None if i is None else positions[i]
@@ -514,11 +541,12 @@ class CutTool(QObject):
                 constraint = Constraint.free()
             return Placement(Action.MOVE, target.position, constraint, i)
         state = self._editor.state
+        if state is EditorState.GUIDING:
+            return self._guide_placement(x, y, Action.GUIDE_END)
         if state not in (EditorState.DEFAULT, EditorState.CUTTING):
             return None
-        p, cut, vertex, fold = self._hit(x, y)
         cutting = state is EditorState.CUTTING
-        target = self._editor.candidate(p, cut, vertex, fold, straight, slope if cutting else None)
+        target = self._target(x, y, slope if cutting else None)
         action = Action.START if state is EditorState.DEFAULT else Action.ADD
         if cutting and slope is not None and line is not None:
             return Placement(action, target.position, self._sloped(target, line.last.position))
@@ -541,6 +569,20 @@ class CutTool(QObject):
             constraint = Constraint.free()
         return Placement(action, target.position, constraint)
 
+    def _place_guide(self, placement: Placement, p: Vec) -> Problem | LineProblem | str | None:
+        """A point of the guiding line typed in Place a vertex: anywhere on the sheet (on the perimeter too), on its
+        line if it's bound to one."""
+        problem = placement.constraint.problem(self._editor.net, p)
+        if problem is not None and problem is not Problem.ON_PERIMETER:
+            return problem
+        if placement.action is Action.GUIDE_START:
+            return self.start_guide(p)
+        rejection = self._editor.finish_guide(p)
+        if rejection is not None:
+            return self._refused(rejection)
+        self._after_guide("finish")
+        return None
+
     def _sloped(self, target: CutPoint, anchor: Vec) -> Constraint:
         """With a locked slope: a point snapped to something is fixed where the slope's line meets it; otherwise it's
         typed along that line."""
@@ -556,6 +598,8 @@ class CutTool(QObject):
         nothing changes (a dragged point stays dragged)."""
         net = self._editor.net
         constraint = placement.constraint
+        if placement.action in (Action.GUIDE_START, Action.GUIDE_END):
+            return self._place_guide(placement, p)
         problem = constraint.problem(net, p)
         # While cutting, a point typed on the perimeter (a free one, or on a line that reaches it) is the line's last
         # point, as a click on the perimeter would make it; the first one, if it starts the line (typed off the net at
@@ -603,6 +647,141 @@ class CutTool(QObject):
         if position is None:
             return False
         return self._closest(x, y, [position], net_style.APPROVE_BUTTON_RADIUS_PX) is not None
+
+    # --- the guiding line ---------------------------------------------------------------------------------------------
+
+    def _dot_at(self, x: float, y: float) -> GuideDot | None:
+        """The guiding line's dot under the mouse at sheet point (x, y) (in a vertex's circle; the closest wins), if
+        it's of any use now (not while the ruler is active, nor while editing without a drag, nor while approving)."""
+        state = self._editor.state
+        usable = (
+            state in (EditorState.DEFAULT, EditorState.CUTTING, EditorState.GUIDING) or self._drag_index is not None
+        )
+        if self._ruler.active or not usable:
+            return None
+        dots = self.guide_item.dots()
+        i = self._closest(x, y, [dot.position for dot in dots], net_style.VERTEX_RADIUS_PX)
+        return None if i is None else dots[i]
+
+    def _near_guide(self, x: float, y: float) -> bool:
+        """Is the mouse at sheet point (x, y) in the guiding line's hitbox (as wide as a fold line's)?"""
+        guide = self._editor.guide
+        if guide is None:
+            return False
+        d = guide.direction
+        dx, dy = float(d.x), float(d.y)
+        px, py = x - float(guide.point.x), y - float(guide.point.y)
+        distance = abs(px * dy - py * dx) / math.hypot(dx, dy) * self._view.scale_factor()
+        return distance <= net_style.FOLD_HITBOX_PX / 2
+
+    def _snaps(
+        self, x: float, y: float, vertex: NetVertex | None, cut: HalfEdge | None, fold: HalfEdge | None
+    ) -> tuple[GuideDot | None, bool]:
+        """What of the guiding line the mouse at sheet point (x, y) is on, given what else it's on: a dot (a vertex wins
+        over it; it wins over a cut and a fold line), or else the line itself (cuts and fold lines win over it)."""
+        if vertex is not None:
+            return None, False
+        dot = self._dot_at(x, y)
+        on_guide = dot is None and cut is None and fold is None and self._near_guide(x, y)
+        return dot, on_guide
+
+    def _hover_dot(self) -> None:
+        """The dot under the mouse grows."""
+        dot = None if self._mouse is None else self._dot_at(*self._mouse)
+        self.guide_item.set_hovered_dot(None if dot is None else dot.position)
+
+    def _target(self, x: float, y: float, slope: Vec | None = None) -> CutPoint:
+        """The cut line's point a click at sheet point (x, y) would make (`Editor.candidate`), with the guiding line's
+        dots and the line itself to snap to. `slope`: the locked one, if any (default: `_slope`)."""
+        p, cut, vertex, fold = self._hit(x, y)
+        dot, on_guide = self._snaps(x, y, vertex, cut, fold)
+        slope = self._slope if slope is None else slope
+        return self._editor.candidate(p, cut, vertex, fold, self._straight(), slope, dot, on_guide)
+
+    def _guide_target(self, x: float, y: float) -> Vec:
+        """GUIDING: the guiding line's second point a click at sheet point (x, y) would make."""
+        vertex, cut = perimeter_target(self._view, self._editor.net, x, y)
+        fold = None if vertex is not None or cut is not None else fold_target(self._view, self._editor.net, x, y)
+        dot, on_guide = self._snaps(x, y, vertex, cut, fold)
+        vertex = vertex or self._net_vertex_at(x, y)
+        p = self._editor.origin.quantize(x, y)
+        straight = self._view.shift_held()
+        return self._editor.guide_candidate(p, cut, vertex, fold, straight, dot, on_guide)
+
+    def _net_vertex_at(self, x: float, y: float) -> NetVertex | None:
+        """Any vertex of the net under the mouse (in its circle), inside it too (where fold lines meet)."""
+        vertices = self._editor.net.vertices
+        i = self._closest(x, y, [v.position for v in vertices], net_style.VERTEX_RADIUS_PX)
+        return None if i is None else vertices[i]
+
+    def _finish_guide_at(self, x: float, y: float) -> None:
+        rejection = self._editor.finish_guide(self._guide_target(x, y))
+        if rejection is not None:
+            self._reject(rejection, rejection.segment[0])
+            return
+        self._after_guide("finish")
+
+    def _after_guide(self, what: str) -> None:
+        self.refresh()
+        editor = self._editor
+        self.guide_edited.emit(what, editor.guide_start if what == "start" else editor.guide)
+
+    def guide_start_at(self, x: float, y: float) -> Placement | Vec | None:
+        """What right click -> Guiding line at sheet point (x, y) does (DEFAULT): a vertex of the net or a dot is where
+        it starts, at once (a `Vec`); on a cut, a fold line or the guiding line there is, the window to type the point
+        on it; elsewhere on the sheet, the window to type both coordinates (a `Placement`). None: it can't start here
+        (another state, the ruler on, off the sheet)."""
+        if self._ruler.active or self._editor.state is not EditorState.DEFAULT:
+            return None
+        if not self._editor.sheet().contains(self._editor.origin.quantize(x, y)):
+            return None
+        vertex = self._net_vertex_at(x, y)
+        if vertex is not None:
+            return vertex.position
+        dot = self._dot_at(x, y)
+        if dot is not None:
+            return dot.position
+        return self._guide_placement(x, y, Action.GUIDE_START)
+
+    def _guide_placement(self, x: float, y: float, action: Action) -> Placement | None:
+        """The window's placement of the guiding line's point at sheet point (x, y): on what the mouse is on; None at a
+        vertex or a dot (nothing to type)."""
+        if self._ruler.active:
+            return None
+        net = self._editor.net
+        vertex, cut = perimeter_target(self._view, net, x, y)
+        if vertex is not None or self._net_vertex_at(x, y) is not None or self._dot_at(x, y) is not None:
+            return None
+        fold = None if cut is not None else fold_target(self._view, net, x, y)
+        p = self._editor.origin.quantize(x, y)
+        start = self._editor.guide_start
+        if action is Action.GUIDE_END and start is not None and self._view.shift_held():
+            target = straighten(start, p)
+            return Placement(action, target, Constraint.straight(start, horizontal=target.y == start.y))
+        if cut is not None:
+            return Placement(action, project_onto(cut, p), Constraint.on_edge(cut))
+        if fold is not None:
+            return Placement(action, project_onto(fold, p), Constraint.on_fold(fold))
+        guide = self._editor.guide
+        if guide is not None and self._near_guide(x, y):
+            return Placement(action, guide.nearest(p), Constraint.along(guide.point, guide.direction))
+        return Placement(action, p, Constraint.free())
+
+    def start_guide_at_point(self, p: Vec) -> None:
+        """The guiding line starts at `p`, a vertex or a dot (right click -> Guiding line): refused, it says why."""
+        rejection = self._editor.start_guide(p)
+        if rejection is not None:
+            self._reject(rejection, p)
+            return
+        self._after_guide("start")
+
+    def start_guide(self, p: Vec) -> Problem | LineProblem | str | None:
+        """The guiding line starts at `p` (right click -> Guiding line); or why it can't, and nothing changes."""
+        rejection = self._editor.start_guide(p)
+        if rejection is not None:
+            return self._refused(rejection)
+        self._after_guide("start")
+        return None
 
     def _hit(self, x: float, y: float) -> tuple[Vec, HalfEdge | None, NetVertex | None, HalfEdge | None]:
         """What's under the mouse: the point, then a cut or a perimeter vertex, or else a fold line. While cutting with
@@ -659,11 +838,15 @@ class CutTool(QObject):
             if self._on_approve_button(x, y):
                 self._arm(("approve", 0))
             return
+        if self._editor.state is EditorState.GUIDING:
+            self._finish_guide_at(x, y)
+            return
         p, cut, vertex, fold = self._hit(x, y)
+        dot, on_guide = self._snaps(x, y, vertex, cut, fold)
         before = len(self._editor.cut_line.points) if self._editor.cut_line else 0
         cutting = self._editor.state is EditorState.CUTTING
         straight = self._straight() and cutting
-        rejection = self._editor.click(p, cut, vertex, fold, straight, self._slope if cutting else None)
+        rejection = self._editor.click(p, cut, vertex, fold, straight, self._slope if cutting else None, dot, on_guide)
         if rejection is not None:
             self._reject(rejection, rejection.segment[1])
             return
@@ -852,6 +1035,10 @@ class CutTool(QObject):
     def _on_mouse_moved(self, x: float, y: float) -> None:
         self._mouse = x, y
         self.item.set_hovered_image(self.start_image_at(x, y))
+        self._hover_dot()
+        start = self._editor.guide_start
+        guiding = self._editor.state is EditorState.GUIDING and start is not None and not self._ruler.active
+        self.guide_item.set_rubber_band((start, self._guide_target(x, y)) if guiding and start is not None else None)
         if self._armed is not None:
             self._show_pressed(self._on_armed(x, y))  # pressed while the mouse is on it
             return
@@ -870,13 +1057,14 @@ class CutTool(QObject):
             self.item.set_rubber_band((line.last.position, constraint.nearest(self._editor.origin.quantize(x, y))))
             self._highlight_fold(constraint.edge if constraint.kind is LineKind.FOLD else None)
             return
-        p, cut, vertex, fold = self._hit(x, y)
-        target = self._editor.candidate(p, cut, vertex, fold, self._straight(), self._slope)
+        target = self._target(x, y)
         self.item.set_rubber_band((line.last.position, target.position))
         self._highlight_fold(target.fold)
 
     def _on_mouse_left(self) -> None:
         self.item.set_hovered_image(None)
+        self.guide_item.set_hovered_dot(None)
+        self.guide_item.set_rubber_band(None)
         if self._armed is not None:
             self._show_pressed(False)
         if self._drag_index is None:
@@ -918,6 +1106,7 @@ class CutTool(QObject):
                 current=self._drag_target,
                 straight=straight,
                 slope=slope,
+                dot=None if vertex is not None or straight or slope is not None else self._dot_at(x, y),
             )
             self._drag_target = target
             self._highlight_vertex(vertex if target.vertex is vertex else None)
@@ -930,8 +1119,11 @@ class CutTool(QObject):
                 p = self._editor.origin.quantize(x, y)
                 vertex, cut = perimeter_target(self._view, net, x, y)
                 fold = fold_target(self._view, net, x, y, prefer=on_fold)
-            self._drag_over_perimeter = vertex is not None or cut is not None
-            self._drag_target = self._editor.drag_target(i, p, fold=fold, straight=straight, slope=slope)
+            dot, on_guide = (None, False) if straight else self._snaps(x, y, vertex, cut, fold)
+            self._drag_over_perimeter = (vertex is not None or cut is not None) and not (dot and not dot.on_perimeter)
+            self._drag_target = self._editor.drag_target(
+                i, p, fold=fold, straight=straight, slope=slope, dot=dot, on_guide=on_guide
+            )
             self._highlight_fold(None if self._drag_over_perimeter else self._drag_target.fold)
         self.refresh()
 
@@ -941,3 +1133,4 @@ class CutTool(QObject):
         area = QRectF(float(box.lo.x), float(box.lo.y), float(box.width), float(box.height))
         self.item.set_area(area)
         self.approve_button.set_area(area)
+        self.guide_item.set_area(area)
