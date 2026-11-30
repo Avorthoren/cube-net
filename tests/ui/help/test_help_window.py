@@ -125,10 +125,11 @@ def test_good_to_know_undo_the_rectangle_and_the_view(qtbot: QtBot) -> None:
     after_title = text[text.index(MORE_TITLE) + len(MORE_TITLE) :].lstrip()
     assert after_title.startswith("•") and after_title[1:].lstrip().startswith(UNDO_TEXT)
     assert text.index(UNDO_TEXT) < text.index("exact area value") < text.index(VIEW_TEXT)
-    assert "right-click" not in text  # it's in Advanced features now
+    assert "try right-click" not in text  # it's in Advanced features now
     assert "Hold Shift while cutting" not in text
     assert HOTKEYS_TITLE not in text  # the hotkeys have a tab of their own
-    assert text.rstrip().endswith(VIEW_TEXT)  # Good to know is the Network tab's end
+    assert text.index(VIEW_TEXT) < text.index("Start cut from here")  # Good to know is the Network tab's end
+    assert text.rstrip().endswith("Start cut from here.")
 
 
 def test_the_hotkeys_by_group_on_their_tab(qtbot: QtBot) -> None:

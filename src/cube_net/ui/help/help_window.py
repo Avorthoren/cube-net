@@ -119,6 +119,11 @@ BOUNDS_TEXT = (
     "over its approximate value."
 )
 VIEW_TEXT = "Zoom with the mouse wheel; drag the sheet to move it."
+START_IMAGE_TEXT = (
+    'When you start a cut in the middle of an edge, the app shows you the "image" of that point (a black vertex). '
+    'Until you add any other vertex of the cut, you can change the cut\'s starting point to that "image" by '
+    "right-clicking on it → {start}."
+)
 HOTKEYS_TITLE = "Hotkeys"
 
 # The tabs' titles (the Hotkeys tab's is `HOTKEYS_TITLE`).
@@ -311,6 +316,7 @@ class HelpWindow(QWidget):
         self._paragraph(UNDO_TEXT, bullet=True)
         self._paragraph(BOUNDS_TEXT, lambda: {"bounds": _bold(tr("Bounds"))}, bullet=True)
         self._paragraph(VIEW_TEXT, bullet=True)
+        self._paragraph(START_IMAGE_TEXT, lambda: {"start": _bold(tr("Start cut from here"))}, bullet=True)
         self.scroll = self._finish_page(NETWORK_TAB, HelpTab.NETWORK)
         self.language = self.languages[0]
         # The tabs follow the first paragraph wherever the page's layout puts it (it's laid out after the window is

@@ -571,6 +571,15 @@ RUSSIAN: dict[str, str] = {
         "масштаб постоянны."
     ),
     "Good to know": "Полезно знать",
+    (
+        'When you start a cut in the middle of an edge, the app shows you the "image" of that point (a black vertex). '
+        'Until you add any other vertex of the cut, you can change the cut\'s starting point to that "image" by '
+        "right-clicking on it → {start}."
+    ): (
+        "Когда вы начинаете разрез в середине ребра, приложение показывает «образ» этой точки (чёрную вершину). "
+        "Пока вы не добавили других вершин разреза, начальную точку разреза можно перенести в этот «образ», "
+        "щёлкнув по нему правой кнопкой → {start}."
+    ),
     "Undo and redo work for up to 1000 actions: use Ctrl+Z and Ctrl+Y.": (
         "Можно отменить и повторить до 1000 действий: используйте Ctrl+Z и Ctrl+Y."
     ),
