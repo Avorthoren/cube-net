@@ -104,8 +104,9 @@ ADVANCED_EXACT_TEXT = (
     "right-click."
 )
 ADVANCED_OUTSIDE_TEXT = (
-    "Cut should always start on the boundary, but other vertices of the cut line can even be outside the net: as soon "
-    "as net is divided into two pieces - cut line ends."
+    "Cut vertices can be anywhere, but cut can't start strictly inside the network. I.e. it should be either on the "
+    "boundary or outside (this one can be done by right-clicking outside). As soon as net is divided into two pieces "
+    "- cut line ends."
 )
 ADVANCED_ORIGIN_TEXT = (
     "You can also move the origin by assigning desired coordinates to any vertex. Although, axes orientation and the "

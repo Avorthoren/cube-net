@@ -558,11 +558,13 @@ RUSSIAN: dict[str, str] = {
         "попробуйте правый щелчок."
     ),
     (
-        "Cut should always start on the boundary, but other vertices of the cut line can even be outside the net: as "
-        "soon as net is divided into two pieces - cut line ends."
+        "Cut vertices can be anywhere, but cut can't start strictly inside the network. I.e. it should be either on "
+        "the boundary or outside (this one can be done by right-clicking outside). As soon as net is divided into two "
+        "pieces - cut line ends."
     ): (
-        "Разрез всегда должен начинаться на границе, но остальные вершины линии разреза могут находиться даже за "
-        "пределами развёртки: как только развёртка разделится на две части, линия разреза заканчивается."
+        "Вершины разреза могут находиться где угодно, но разрез не может начинаться строго внутри развёртки. То есть "
+        "он должен начинаться либо на границе, либо снаружи (это можно сделать правым щелчком снаружи). Как только "
+        "развёртка разделится на две части, линия разреза заканчивается."
     ),
     (
         "You can also move the origin by assigning desired coordinates to any vertex. Although, axes orientation and "
