@@ -4,10 +4,11 @@ What's new in every version of Cube Net. While working, write the changes under 
 (`./release.sh 1.2.0`) gives that section its version and date, and its text becomes the release's notes.
 
 ## Unreleased
- - "View" menu added
- - Achieved area goal indication improved on the instruments panel
+ - "Guiding line" feature added
  - Cut can now start outside the network
  - "Change cut starting point to its image" feature added
+ - "View" menu added
+ - Achieved area goal indication improved on the instruments panel
 
 ## 2.0.0 (2026-11-22)
  - **The ability to work with a limited set of other bodies added**

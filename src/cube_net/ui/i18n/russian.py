@@ -585,6 +585,13 @@ RUSSIAN: dict[str, str] = {
         "Пока вы не добавили других вершин разреза, начальную точку разреза можно перенести в этот «образ», "
         "щёлкнув по нему правой кнопкой → {start}."
     ),
+    (
+        'You also can create "guiding line" and use it and its intersections with network for cut line vertices '
+        "placement. Try the right click before you started the cut."
+    ): (
+        "Также можно создать «направляющую» и использовать её и её пересечения с развёрткой для размещения вершин "
+        "линии разреза. Попробуйте правый щелчок до начала разреза."
+    ),
     "Undo and redo work for up to 1000 actions: use Ctrl+Z and Ctrl+Y.": (
         "Можно отменить и повторить до 1000 действий: используйте Ctrl+Z и Ctrl+Y."
     ),

@@ -129,7 +129,8 @@ def test_good_to_know_undo_the_rectangle_and_the_view(qtbot: QtBot) -> None:
     assert "Hold Shift while cutting" not in text
     assert HOTKEYS_TITLE not in text  # the hotkeys have a tab of their own
     assert text.index(VIEW_TEXT) < text.index("Start cut from here")  # Good to know is the Network tab's end
-    assert text.rstrip().endswith("Start cut from here.")
+    assert text.index("Start cut from here") < text.index("guiding line")
+    assert text.rstrip().endswith("before you started the cut.")
 
 
 def test_the_hotkeys_by_group_on_their_tab(qtbot: QtBot) -> None:

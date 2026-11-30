@@ -125,6 +125,10 @@ START_IMAGE_TEXT = (
     'Until you add any other vertex of the cut, you can change the cut\'s starting point to that "image" by '
     "right-clicking on it → {start}."
 )
+GUIDE_TEXT = (
+    'You also can create "guiding line" and use it and its intersections with network for cut line vertices '
+    "placement. Try the right click before you started the cut."
+)
 HOTKEYS_TITLE = "Hotkeys"
 
 # The tabs' titles (the Hotkeys tab's is `HOTKEYS_TITLE`).
@@ -318,6 +322,7 @@ class HelpWindow(QWidget):
         self._paragraph(BOUNDS_TEXT, lambda: {"bounds": _bold(tr("Bounds"))}, bullet=True)
         self._paragraph(VIEW_TEXT, bullet=True)
         self._paragraph(START_IMAGE_TEXT, lambda: {"start": _bold(tr("Start cut from here"))}, bullet=True)
+        self._paragraph(GUIDE_TEXT, bullet=True)
         self.scroll = self._finish_page(NETWORK_TAB, HelpTab.NETWORK)
         self.language = self.languages[0]
         # The tabs follow the first paragraph wherever the page's layout puts it (it's laid out after the window is
