@@ -25,6 +25,8 @@
   is released on them. Moved off before that, they don't (they look pressed again if it comes back).
 - While SHIFT is held, the segment being made (while cutting) or the one from the previous point to the dragged point
   (not for the first point) is horizontal or vertical. It takes effect at once, even if the mouse stays where it is.
+- While the line has only its first point, on a cut, that point's image on the counterpart is "active": it grows under
+  the mouse, and a right click there offers to start the line from it (`start_from_image`), which is an action.
 - Anything that breaks the rules shows the offending segments in black for 200 ms and changes nothing.
 """
 
@@ -73,7 +75,7 @@ class CutTool(QObject):
     # An action was rejected because a point it would make has a number too long: what to tell the user.
     too_long = pyqtSignal(str)
 
-    # The line was edited: "insert", "delete" or "move", the point's index, its position.
+    # The line was edited: "insert", "delete", "move" or "start_from_image", the point's index, its position.
     edited = pyqtSignal(str, int, Vec)
 
     # The user clicked the approve button (it's up to the window to approve, as with the keyboard shortcut).
@@ -304,6 +306,8 @@ class CutTool(QObject):
             self._end_slope()  # its CUTTING is over (the line closed, or undone)
         self.item.set_points(points)
         self.item.set_show_midpoints(self._editor.state is EditorState.CUT_EDITING)
+        # The image under the mouse may have come or gone (the line started from it: the old start is the image now).
+        self.item.set_hovered_image(None if self._mouse is None else self.start_image_at(*self._mouse))
         rearranged = self._editor.rearranged
         if rearranged is None:
             self.approve_button.set_state(None, False)
@@ -419,6 +423,25 @@ class CutTool(QObject):
         positions += [vertex.position for vertex in self._editor.display_net.vertices]
         i = self._closest(x, y, positions, net_style.VERTEX_RADIUS_PX)
         return None if i is None else positions[i]
+
+    def start_image_at(self, x: float, y: float) -> Vec | None:
+        """The image of the line's only point (`Editor.start_image`), if the mouse at sheet point (x, y) is on it (in a
+        vertex's circle): the line can start there instead. None while the ruler is active or a point is dragged."""
+        image = self._editor.start_image()
+        if image is None or self._ruler.active or self._drag_index is not None:
+            return None
+        return image.position if self._closest(x, y, [image.position], net_style.VERTEX_RADIUS_PX) == 0 else None
+
+    def start_from_image(self) -> None:
+        """The line starts at its first point's image instead (right click -> Start cut from here)."""
+        rejection = self._editor.start_from_image()
+        if rejection is not None:
+            self._reject(rejection, rejection.segments[0][0])
+            return
+        line = self._editor.cut_line
+        assert line is not None
+        self.refresh()
+        self.edited.emit("start_from_image", 0, line.points[0].position)
 
     def move_origin(self, origin: Origin) -> None:
         """Show and take the coordinates from `origin` (an action, if it moved)."""
@@ -789,6 +812,7 @@ class CutTool(QObject):
 
     def _on_mouse_moved(self, x: float, y: float) -> None:
         self._mouse = x, y
+        self.item.set_hovered_image(self.start_image_at(x, y))
         if self._armed is not None:
             self._show_pressed(self._on_armed(x, y))  # pressed while the mouse is on it
             return
@@ -813,6 +837,7 @@ class CutTool(QObject):
         self._highlight_fold(target.fold)
 
     def _on_mouse_left(self) -> None:
+        self.item.set_hovered_image(None)
         if self._armed is not None:
             self._show_pressed(False)
         if self._drag_index is None:

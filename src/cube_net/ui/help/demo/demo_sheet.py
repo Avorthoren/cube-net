@@ -69,7 +69,14 @@ from cube_net.ui.sheet.cut_tool import CutTool
 from cube_net.ui.sheet.move_origin_window import MoveOriginWindow
 from cube_net.ui.sheet.place_vertex_window import PlaceVertexWindow
 from cube_net.ui.sheet.set_slope_window import SetSlopeWindow
-from cube_net.ui.sheet.sheet_context_menu import ASSIGN_VERTEX, MOVE_ORIGIN, PLACE_VERTEX, SET_SLOPE, SheetContextMenu
+from cube_net.ui.sheet.sheet_context_menu import (
+    ASSIGN_VERTEX,
+    MOVE_ORIGIN,
+    PLACE_VERTEX,
+    SET_SLOPE,
+    START_CUT_HERE,
+    SheetContextMenu,
+)
 from cube_net.ui.sheet.sheet_view import SheetView
 from cube_net.ui.sheet.workspace import Workspace
 from cube_net.ui.style import DEFAULT_CUBE_LOOK, DEFAULT_STYLE, Look
@@ -363,6 +370,8 @@ class DemoSheet(QWidget):
             self._open_slope_window(x, y)
         elif item == MOVE_ORIGIN:
             self._open_origin_window(x, y)
+        elif item == START_CUT_HERE and isinstance(tool, CutTool):  # a project's (the same place as Assign label)
+            tool.start_from_image()
         elif item == ASSIGN_VERTEX:
             self._open_assign_window(x, y)
         self._show_pointer()

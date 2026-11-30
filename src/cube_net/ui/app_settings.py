@@ -281,8 +281,8 @@ class AppSettings:
     @property
     def legacy_face_colors(self) -> tuple[str, ...] | None:
         """The face colours of Settings -> Style from before they belonged to projects (version 1.2.0 and earlier), if
-        they were stored: projects saved then open with them, and new projects of the cube start with them. Never
-        written any more."""
+        they were stored: projects saved then (without colours of their own) open with them. New projects don't: they
+        get their body's colours. Never written any more."""
         stored = self._settings.value(_STYLE + "face_colors")
         if stored is None:
             return None

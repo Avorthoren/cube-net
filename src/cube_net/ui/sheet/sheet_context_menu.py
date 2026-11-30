@@ -13,6 +13,8 @@
 - "Move the origin" opens `MoveOriginWindow` for the drawn point under the mouse (the one the coordinates hint is
   about): the origin moves so that the point has the typed coordinates (`Origin`). Disabled where there's no such
   point, and while a point is dragged.
+- In a project (with `CutTool`), "Start cut from here" too: on the image of the cut line's first point, while it's the
+  line's only one (`CutTool.start_image_at`), the line starts there instead (an action). Disabled anywhere else.
 - In a template (with `TemplateTool`), "Assign label" too, for the vertex under the mouse: what to do is the
   window's (`assign`). Disabled where there's no vertex, while the loop isn't closed yet, and while a vertex is dragged.
 
@@ -44,10 +46,11 @@ from cube_net.ui.sheet.set_slope_window import SetSlopeWindow
 from cube_net.ui.sheet.sheet_view import SheetView
 from cube_net.ui.template.template_tool import TemplateTool
 
-# The menu's items, in their order.
+# The menu's items, in their order. The last one is a project's Start cut from here, or a template's Assign label.
 PLACE_VERTEX = 0
 SET_SLOPE = 1
 MOVE_ORIGIN = 2
+START_CUT_HERE = 3
 ASSIGN_VERTEX = 3
 
 
@@ -66,14 +69,19 @@ class SheetContextMenu(QObject):
 
         view.right_pressed.connect(self._on_right_pressed)
 
-    def items(self, placement: Placement | None, slope: Vec | None, vertex: Vec | None = None) -> list[MenuItem]:
+    def items(
+        self, placement: Placement | None, slope: Vec | None, vertex: Vec | None = None, start_here: bool = False
+    ) -> list[MenuItem]:
         """The menu's items: "Place a vertex" (disabled without a placement), "Set slope" (disabled without a segment),
-        "Move the origin" (disabled without a drawn point), and in a template "Assign label"."""
+        "Move the origin" (disabled without a drawn point), and in a project "Start cut from here" (disabled unless
+        `start_here`: on the first point's image), in a template "Assign label"."""
         items = [
             MenuItem(tr("Place a vertex"), placement is not None),
             MenuItem(tr("Set slope"), slope is not None),
             MenuItem(tr("Move the origin"), vertex is not None),
         ]
+        if isinstance(self._cut_tool, CutTool):
+            items.append(MenuItem(tr("Start cut from here"), start_here))
         if self._assign is not None:
             assignable = isinstance(self._cut_tool, TemplateTool) and self._cut_tool.can_assign()
             items.append(MenuItem(tr("Assign label"), assignable and vertex is not None))
@@ -81,27 +89,34 @@ class SheetContextMenu(QObject):
 
     def items_at(self, x: float, y: float) -> list[MenuItem]:
         """The items for a right click at sheet point (x, y)."""
-        vertex = self._cut_tool.vertex_at(x, y)
-        return self.items(self._cut_tool.placement_at(x, y), self._cut_tool.slope_at(x, y), vertex)
+        tool = self._cut_tool
+        return self.items(tool.placement_at(x, y), tool.slope_at(x, y), tool.vertex_at(x, y), self._start_at(x, y))
+
+    def _start_at(self, x: float, y: float) -> bool:
+        """Can the cut line start from (x, y) instead: is the mouse on its first point's image?"""
+        return isinstance(self._cut_tool, CutTool) and self._cut_tool.start_image_at(x, y) is not None
 
     def offered_at(self, x: float, y: float) -> bool:
         """Is there a menu for a right click here: can any of its items be chosen?"""
         return any(item.enabled for item in self.items_at(x, y))
 
-    def menu(self, placement: Placement | None, slope: Vec | None, vertex: Vec | None = None) -> ContextMenu:
+    def menu(
+        self, placement: Placement | None, slope: Vec | None, vertex: Vec | None = None, start_here: bool = False
+    ) -> ContextMenu:
         """The menu (`items`): the application's own (`ContextMenu`), not a system popup: on Wayland, one can't open
         while the drag's button is held."""
         window = self._view.window()
         assert window is not None
-        return ContextMenu(window, self.items(placement, slope, vertex))
+        return ContextMenu(window, self.items(placement, slope, vertex, start_here))
 
     def _on_right_pressed(self, x: float, y: float) -> None:
         vertex = self._cut_tool.vertex_at(x, y)
         placement = self._cut_tool.placement_at(x, y)
         slope = self._cut_tool.slope_at(x, y)
-        if not any(item.enabled for item in self.items(placement, slope, vertex)):
+        start_here = self._start_at(x, y)
+        if not any(item.enabled for item in self.items(placement, slope, vertex, start_here)):
             return  # nothing could be chosen: no menu
-        menu = self.menu(placement, slope, vertex)
+        menu = self.menu(placement, slope, vertex, start_here)
         viewport = self._view.viewport()
         window = self._view.window()
         assert viewport is not None and window is not None
@@ -118,6 +133,8 @@ class SheetContextMenu(QObject):
             self.open_slope_window(slope)
         elif chosen == MOVE_ORIGIN and vertex is not None:
             self.open_origin_window(vertex)
+        elif chosen == START_CUT_HERE and start_here and isinstance(self._cut_tool, CutTool):
+            self._cut_tool.start_from_image()
         elif chosen == ASSIGN_VERTEX and vertex is not None and self._assign is not None:
             self._assign(vertex)
         elif self._cut_tool.dragging:

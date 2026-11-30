@@ -88,6 +88,10 @@ def test_builtin_project_of_the_cube_has_the_style_files_style() -> None:
     assert builtin_project(Start.CUBE).settings.style == DEFAULT_STYLE
 
 
+def test_builtin_project_of_the_cube_has_the_cubes_colours() -> None:
+    assert builtin_project(Start.CUBE).settings.face_colors == CUBE.colors
+
+
 def test_a_valid_custom_template(qtbot: QtBot, tmp_path: Path) -> None:
     path = tmp_path / "torus.nettemplate"
     save_template(cube_with_a_hole(), path)

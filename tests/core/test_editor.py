@@ -994,3 +994,52 @@ def test_a_refusal_says_which_rule_of_the_line_it_is() -> None:
     assert line is not None
     rejection = editor.move_point(1, CutPoint(Vec(11, 14)))  # onto the first point
     assert rejection is not None and rejection.problem is LineProblem.NO_LENGTH
+
+
+class TestStartFromImage:
+    def test_only_with_just_the_first_point_on_a_cut(self, net: Net, cut: Callable[[str], HalfEdge]) -> None:
+        editor = Editor(net)
+        assert editor.start_image() is None  # DEFAULT
+        editor.click(v("11.5", "13.99"), cut("B_1-A_1"))
+        assert editor.start_image() is not None
+        editor.click(v("11.5", "13.5"), None)
+        assert editor.start_image() is None  # a second point: too late
+        with pytest.raises(ValueError):
+            editor.start_from_image()
+
+    def test_not_from_a_vertex(self, net: Net) -> None:
+        editor = Editor(net)
+        corner = vertex_at(net, 11, 14)
+        editor.click(corner.position, None, corner)
+        assert editor.start_image() is None
+
+    def test_the_point_moves_there_and_back_undoably(self, net: Net, cut: Callable[[str], HalfEdge]) -> None:
+        from cube_net.core.cutting import endpoint_point
+
+        editor = Editor(net)
+        editor.click(v("11.5", "13.99"), cut("B_1-A_1"))
+        assert editor.cut_line is not None
+        first = editor.cut_line.points[0]
+        image = editor.start_image()
+        assert image is not None
+        assert editor.start_from_image() is None
+        assert editor.state is EditorState.CUTTING
+        moved = editor.cut_line.points[0]
+        assert len(editor.cut_line.points) == 1 and moved.position == image.position and moved.edge is image.edge
+        assert endpoint_point(net, moved) == endpoint_point(net, first)  # the same point of the cube
+        back = editor.start_image()
+        assert back is not None and back.position == first.position
+        assert editor.start_from_image() is None  # and back again
+        assert positions(editor) == [first.position]
+        assert editor.undo() and positions(editor) == [image.position]
+        assert editor.undo() and positions(editor) == [first.position]
+        assert editor.redo() and positions(editor) == [image.position]
+
+    def test_the_line_goes_on_from_there(self, net: Net, cut: Callable[[str], HalfEdge]) -> None:
+        """From the middle of A_1-B_1 (the top of face 1) to its image on A_3-B_3 (the bottom of face 5), then up into
+        face 5."""
+        editor = Editor(net)
+        editor.click(v("11.5", "13.99"), cut("B_1-A_1"))
+        assert editor.start_from_image() is None
+        assert editor.click(v("11.5", "10.5"), None) is None
+        assert positions(editor) == [v("11.5", "10"), v("11.5", "10.5")]

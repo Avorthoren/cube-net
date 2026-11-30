@@ -6,7 +6,9 @@
 Segments and points follow the usual colouring rules (two-colour dashes, sector circles), with a halo that marks them
 as new. Points the user can't edit themselves are drawn as small dots (`net_style.derived_point_radius`) instead: the
 counterpart images of the endpoints (docs/idea.txt: z_3, black, on the counterpart cuts) and the points where the line
-crosses cube edges (grey; they become vertices of the new cuts). Once the line is applied they look like any other
+crosses cube edges (grey; they become vertices of the new cuts). While the line has only its first point, that point's
+image is "active" (the line can start there instead: right click -> Start cut from here): under the mouse, it's as big
+as a vertex (`set_hovered_image`). Once the line is applied they look like any other
 vertex. Off the net (outside it, or in a hole: docs/template_plan.md §8.2) the line cuts nothing: it's thin, dashed
 and grey there, and its points are small hollow circles; where it crosses a cut, it enters or leaves the net, and that
 point is drawn like an endpoint (with its counterpart image).
@@ -56,6 +58,9 @@ class CutLineItem(QGraphicsItem):
         self._pressed_midpoint: int | None = None
         self._labels: tuple[tuple[Vec, VertexLabel], ...] = ()
 
+        # The counterpart image under the mouse that the line can start from, drawn bigger (None: none).
+        self._hovered_image: Vec | None = None
+
     # --- state ------------------------------------------------------------------------------------------------------
 
     def set_area(self, rect: QRectF) -> None:
@@ -75,6 +80,15 @@ class CutLineItem(QGraphicsItem):
         """Debug labels: (position, label) of new points and images (empty: no labels)."""
         self._labels = tuple(labels)
         self.update()
+
+    def set_hovered_image(self, image: Vec | None) -> None:
+        """The image at `image` is under the mouse, and the line can start from it: drawn as big as a vertex."""
+        if image != self._hovered_image:
+            self._hovered_image = image
+            self.update()
+
+    def hovered_image(self) -> Vec | None:
+        return self._hovered_image
 
     def labels(self) -> tuple[tuple[Vec, VertexLabel], ...]:
         return self._labels
@@ -182,7 +196,9 @@ class CutLineItem(QGraphicsItem):
         for point in self._perimeter_points():
             image = counterpart_image(self._net, point)
             if image is not None:
-                self._paint_dot(painter, world, image.position, palette.COUNTERPART_IMAGE)
+                hovered = image.position == self._hovered_image
+                radius = net_style.VERTEX_RADIUS_PX if hovered else None
+                self._paint_dot(painter, world, image.position, palette.COUNTERPART_IMAGE, radius)
         for crossing in self.crossings():
             self._paint_dot(painter, world, crossing, palette.DERIVED_POINT)
         for segment, midpoint in enumerate(self.midpoints()):
@@ -279,9 +295,9 @@ class CutLineItem(QGraphicsItem):
         painter.drawEllipse(world.map(to_qpointf(p)), r, r)
 
     @staticmethod
-    def _paint_dot(painter: QPainter, world: QTransform, p: Vec, colour: QColor) -> None:
-        """A small dot for a point the user can't edit (it follows the line)."""
-        r = net_style.derived_point_radius()
+    def _paint_dot(painter: QPainter, world: QTransform, p: Vec, colour: QColor, radius: float | None = None) -> None:
+        """A small dot for a point the user can't edit (it follows the line); `radius`: another size than the usual."""
+        r = net_style.derived_point_radius() if radius is None else radius
         painter.setPen(QPen(palette.VERTEX_OUTLINE, 1))
         painter.setBrush(colour)
         painter.drawEllipse(world.map(to_qpointf(p)), r, r)

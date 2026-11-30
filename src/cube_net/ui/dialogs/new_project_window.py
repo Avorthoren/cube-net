@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from cube_net.core.body import CUBE
 from cube_net.core.project import Project, ProjectFileError, TemplateDocument, load_document, new_project
 from cube_net.core.project.builtin_templates import cube_with_a_hole
 from cube_net.core.project.from_template import project_from_template
@@ -69,10 +70,11 @@ class NewProjectChoice:
 
 
 def builtin_project(start: Start) -> Project:
-    """A new project from a built-in template: the cube with the style files' style, or the Cube with a hole."""
+    """A new project from a built-in template: the cube with the style files' style and its own face colours, or the
+    Cube with a hole."""
     if start is Start.CUBE:
         project = new_project()
-        return replace(project, settings=replace(project.settings, style=DEFAULT_STYLE))
+        return replace(project, settings=replace(project.settings, style=DEFAULT_STYLE, face_colors=CUBE.colors))
     return project_from_template(cube_with_a_hole())
 
 

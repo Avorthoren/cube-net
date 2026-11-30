@@ -336,7 +336,7 @@ class TestStyle:
         window.stop_recording("test over")
 
     def test_the_face_colours_of_an_older_version(self, qtbot: QtBot, tmp_path: Path) -> None:
-        """Version 1.2.0 kept the face colours in the Style: projects saved by it, and new ones, start with them."""
+        """Version 1.2.0 kept the face colours in the Style: projects saved by it open with them; new ones don't."""
         from cube_net.core.project import new_project
         from cube_net.ui import palette
 
@@ -347,11 +347,14 @@ class TestStyle:
         path = tmp_path / "old.cubenet"
         save_project(new_project(), path)  # no colours, as one saved by 1.2.0 would have
         window = self.make(qtbot, tmp_path)
-        assert window.project_settings.face_colors == older
+        assert window.project_settings.face_colors == CUBE.colors  # a new project: the cube's own
         assert window.open_project_from(path)
         assert window.project_settings.face_colors == older
         assert palette.FACE_COLORS[6].name().upper() == "#666666"
         assert not window.is_dirty  # filled in, not changed
+        window.start_new_project()  # File -> New -> Cube after it
+        assert window.project_settings.face_colors == CUBE.colors
+        assert palette.FACE_COLORS[1].name().upper() == CUBE.colors[0]
 
     def test_a_new_window_has_the_built_in_cubes_style(self, qtbot: QtBot, tmp_path: Path) -> None:
         from cube_net.ui.sheet import net_style

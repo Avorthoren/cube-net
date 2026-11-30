@@ -558,6 +558,14 @@ Moving the origin is an action: it can be undone and redone, and it's saved with
 it's undone or redone, a message says "Coordinates of <its name> were set to:" (regular letters, not bold; the name as on the sheet, its index a subscript: C₁) and the two lines of the
 hint, y then x, with the coordinates that point (the one right-clicked when the origin was moved) has now.
 
+Start cut from here (right click)
+In a project, the menu's fourth item, "Start cut from here". While the cut line has
+only its first point, and that point is on a cut (not at a vertex), its counterpart image (z_3 above) is "active": it
+grows to a vertex's size while the mouse is over it, and the item is enabled there (disabled anywhere else). Chosen,
+the line's first point moves to that image: the same point of the cube, on the other image of the cut, and the line goes
+on from there. It's an action (a move of that point), undone and redone as any other. From there, the point it came from
+is the image, so the user can jump back and forth as often as they like.
+
 Settings
 In the menu bar, to the right of Edit, there's "Settings": it opens a panel on the right side of the window, over the
 sheet (the sheet doesn't move, and the rest of it works as usual); clicking "Settings" again hides it. These are

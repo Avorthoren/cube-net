@@ -180,6 +180,7 @@ RUSSIAN: dict[str, str] = {
         "Наклон закреплён: y {y}, x {x} (пока точка не поставлена; Escape снимает)"
     ),
     "Place": "Поставить",
+    "Start cut from here": "Начать разрез здесь",
     "Move the origin": "Сдвинуть начало координат",
     "Move": "Сдвинуть",
     "Coordinates of the point were set to:": "Координаты точки были изменены на:",

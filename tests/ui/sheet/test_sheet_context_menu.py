@@ -22,6 +22,7 @@ from cube_net.ui.main_window import MainWindow, format_coordinates
 from cube_net.ui.sheet import net_style
 from cube_net.ui.sheet.move_origin_window import MoveOriginWindow
 from cube_net.ui.sheet.place_vertex_window import PlaceVertexWindow
+from cube_net.ui.sheet.sheet_context_menu import START_CUT_HERE
 
 
 def make(qtbot: QtBot, tmp_path: Path) -> MainWindow:
@@ -279,7 +280,7 @@ class TestSetSlope:
 
         answer_menu(look)
         window.sheet_view.right_pressed.emit(11.5, 14 - inside(window))  # DEFAULT
-        assert items == [[True, False, False]]  # no point there to move the origin by
+        assert items == [[True, False, False, False]]  # no point there to move the origin by
 
     def test_set_while_cutting_said_and_escape_unlocks(self, qtbot: QtBot, tmp_path: Path) -> None:
         window = make(qtbot, tmp_path)
@@ -409,7 +410,7 @@ class TestMoveTheOrigin:
         view = window.sheet_view
         on_vertex = self.answer(close)
         view.right_pressed.emit(11.0, 13.0)
-        assert on_vertex == [[False, False, True]]
+        assert on_vertex == [[False, False, True, False]]
         menu = window.workspace.context_menu
         assert menu is not None and not menu.offered_at(11.5, 13.5)  # nothing to choose there: no menu (2026-11-20)
         view.left_pressed.emit(11.5, 14 - inside(window))
@@ -417,7 +418,7 @@ class TestMoveTheOrigin:
         view.left_pressed.emit(12 - inside(window), 13.5)
         on_a_line_point = self.answer(close)
         view.right_pressed.emit(11.5, 13.5)  # CUT_EDITING, no drag: only this item
-        assert on_a_line_point == [[False, False, True]]
+        assert on_a_line_point == [[False, False, True, False]]
         assert not menu.offered_at(11.8, 13.2)  # CUT_EDITING away from the points: nothing to choose, no menu
         view.left_pressed.emit(11.5, 13.5)
         view.mouse_moved.emit(11.6, 13.6)
@@ -466,3 +467,81 @@ class TestMoveTheOrigin:
         assert started == [Vec(F(1, 4), 1)]
         line = window.editor.cut_line
         assert line is not None and [p.position for p in line.points] == [Vec(F(23, 2), 14)]
+
+
+class TestStartCutFromHere:
+    """The line's only point jumps to its image on the counterpart (A_1-B_1's middle and A_3-B_3's, of the cross)."""
+
+    def started(self, qtbot: QtBot, tmp_path: Path) -> MainWindow:
+        window = make(qtbot, tmp_path)
+        window.sheet_view.left_pressed.emit(11.5, 14 - inside(window))  # the middle of the top edge of face 1
+        assert window.editor.start_image() is not None
+        return window
+
+    def items(self, window: MainWindow, x: float, y: float) -> list[tuple[str, bool]]:
+        found: list[tuple[str, bool]] = []
+
+        def look(menu: ContextMenu) -> None:
+            found.extend((item.text, item.enabled) for item in menu.items)
+            close(menu)
+
+        QTimer.singleShot(0, lambda: look(open_menu()))
+        window.sheet_view.right_pressed.emit(x, y)
+        return found
+
+    @staticmethod
+    def points(window: MainWindow) -> list[Vec]:
+        line = window.editor.cut_line
+        assert line is not None
+        return [p.position for p in line.points]
+
+    def start_here(self, window: MainWindow, x: float, y: float) -> None:
+        def pick(menu: ContextMenu) -> None:
+            QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.item_rect(START_CUT_HERE).center())
+
+        QTimer.singleShot(0, lambda: pick(open_menu()))
+        window.sheet_view.right_pressed.emit(x, y)
+
+    def test_enabled_on_the_image_only(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.started(qtbot, tmp_path)
+        on_image = self.items(window, 11.5, 10)
+        assert on_image[START_CUT_HERE] == ("Start cut from here", True)
+        assert len(on_image) == START_CUT_HERE + 1  # a project has no Assign label
+        beside = self.items(window, 11.5, 10 + 3 * inside(window) + 0.3)  # on the net, off the image
+        assert beside[START_CUT_HERE] == ("Start cut from here", False)
+
+    def test_disabled_without_a_line_and_after_the_second_point(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        assert self.items(window, 11.5, 14 - inside(window))[START_CUT_HERE][1] is False  # DEFAULT
+        window.sheet_view.left_pressed.emit(11.5, 14 - inside(window))
+        window.sheet_view.left_pressed.emit(11.5, 13.5)
+        assert window.editor.start_image() is None
+        assert self.items(window, 11.5, 10)[START_CUT_HERE][1] is False
+
+    def test_back_and_forth_and_undone(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.started(qtbot, tmp_path)
+        self.start_here(window, 11.5, 10)
+        assert self.points(window) == [Vec(F(23, 2), 10)]
+        self.start_here(window, 11.5, 14)  # and back
+        assert self.points(window) == [Vec(F(23, 2), 14)]
+        window.undo_action.trigger()
+        assert self.points(window) == [Vec(F(23, 2), 10)]
+        assert window.is_dirty
+        window.sheet_view.left_pressed.emit(11.5, 10.5)  # the line goes on from there
+        assert window.editor.state is EditorState.CUTTING
+        assert self.points(window) == [Vec(F(23, 2), 10), Vec(F(23, 2), F(21, 2))]
+
+    def test_the_image_grows_under_the_mouse(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = self.started(qtbot, tmp_path)
+        item = window.cut_tool.item
+        window.sheet_view.mouse_moved.emit(11.5, 10)
+        assert item.hovered_image() == Vec(F(23, 2), 10)
+        before = window.sheet_view.viewport().grab().toImage()
+        window.sheet_view.mouse_moved.emit(13.5, 12.5)
+        assert item.hovered_image() is None
+        after = window.sheet_view.viewport().grab().toImage()
+        assert before != after
+        window.sheet_view.mouse_moved.emit(11.5, 10)
+        window.ruler_action.setChecked(True)
+        window.sheet_view.mouse_moved.emit(11.5, 10)
+        assert item.hovered_image() is None  # the ruler takes the mouse

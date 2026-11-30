@@ -327,7 +327,7 @@ Done in T3:
 - Face colours are a project setting (`ProjectSettings.face_colors`): Settings -> Style -> Faces colors shows one row
   per face of the open project's body, a change marks the project unsaved, Restore default brings back the body's
   colours. The application's style no longer has them; the colours 1.2.0 kept there (`AppSettings.legacy_face_colors`)
-  are only read: a project without colours opens with them, a new cube project starts with them.
+  are only read: a project without colours opens with them. A new cube project starts with the cube's own colours.
 Done in T4 (`core/template/`):
 - `Template` (immutable): the loop's vertices with optional labels, folds (as drawn: from `start` to `end`), and the
   faces with their colours, kept up to date by every change instead of being worked out again: a fold divides its face

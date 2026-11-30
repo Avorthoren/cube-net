@@ -253,7 +253,7 @@ class MainWindow(QMainWindow):
         self.desktop_entry = desktop_entry if desktop_entry is not None else DesktopEntry(data_home())
         TRANSLATIONS.set_language(self.settings.language)  # before any text is set
         self.point_labels = PointLabels(CUBE)
-        self.project_settings = self._filled_in(ProjectSettings(style=DEFAULT_STYLE), CUBE)
+        self.project_settings = ProjectSettings(style=DEFAULT_STYLE, face_colors=CUBE.colors)  # the new cube's
         apply_style(self._project_style())  # before anything gets drawn
         palette.set_face_colors(self._face_colors())
 
@@ -1460,7 +1460,8 @@ class MainWindow(QMainWindow):
         self.settings.help_tab = tab.value
 
     def _filled_in(self, settings: ProjectSettings, body: Body) -> ProjectSettings:
-        """`settings` with face colours and a style, where it has none (saved by an older version): the face colours
+        """`settings` with face colours and a style, where it has none (saved by an older version; a new project has
+        both): the face colours
         of the cube from Settings -> Style of an older version, if there are any, or else the body's own; the style
         from Settings -> Style of an older version, if there is one, or else the style files' one."""
         if settings.face_colors is None:

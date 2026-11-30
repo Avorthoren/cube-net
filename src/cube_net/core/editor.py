@@ -4,7 +4,8 @@
 """`Editor`: the state machine of the main feature (docs/idea.txt; docs/plan.md, section 5.1). No Qt.
 
 DEFAULT       click on a cut or a vertex    -> the cut line starts there              -> CUTTING
-CUTTING       click anywhere                -> a new point (if the segment is valid), on the fold line if clicked on it;
+CUTTING       only the first point placed: it moves to its image on the counterpart of its cut (and back)
+              click anywhere                -> a new point (if the segment is valid), on the fold line if clicked on it;
                                                off the net too (outside it, in a hole): it cuts nothing there
               the line divides the net      -> it ends where it leaves the net (the rest dropped) -> CUT_EDITING
                                                (docs/template_plan.md §8.2: a line from the outside into a hole only
@@ -33,6 +34,7 @@ from enum import Enum
 
 from cube_net.core.cutting import (
     MAX_POINTS_AFTER_FIRST,
+    CounterpartImage,
     CutLine,
     CutPoint,
     LineProblem,
@@ -45,6 +47,7 @@ from cube_net.core.cutting import (
     along,
     approve,
     closest_straight_point,
+    counterpart_image,
     invalid_segments,
     line_meets_segment,
     line_too_long,
@@ -291,6 +294,26 @@ class Editor:
         before = self.snapshot()
         self.cut_line = CutLine([point])
         return self._commit(ActionKind.ADD_POINT, before, made=(0,))
+
+    def start_image(self) -> CounterpartImage | None:
+        """CUTTING with only the line's first point placed, on a cut: that point's image on the cut's counterpart (the
+        same point of the body), if it's elsewhere. None otherwise (a point at a vertex has no such image)."""
+        line = self.cut_line
+        if self.state is not EditorState.CUTTING or line is None or len(line.points) != 1:
+            return None
+        image = counterpart_image(self.net, line.points[0])
+        return image if image is not None and image.position != line.points[0].position else None
+
+    def start_from_image(self) -> Rejection | None:
+        """The line's first point (its only one) moves to its image (`start_image`): the line starts there instead. An
+        action (a move of that point), so it's undone and redone as any other; from there, the image is the point it
+        came from. Refused only if its numbers are too long."""
+        image = self.start_image()
+        if image is None:
+            raise ValueError(f"no image to start from (state {self.state.name}, line {self.cut_line})")
+        before = self.snapshot()
+        self.cut_line = CutLine([CutPoint(image.position, image.edge)])
+        return self._commit(ActionKind.MOVE_POINT, before, made=(0,))
 
     def add_point(self, point: CutPoint) -> Rejection | None:
         """CUTTING: `point`, exactly there, is the line's next point (on the perimeter: its last one). Rejected, as a
