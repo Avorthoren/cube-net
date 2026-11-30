@@ -25,6 +25,8 @@
   is released on them. Moved off before that, they don't (they look pressed again if it comes back).
 - While SHIFT is held, the segment being made (while cutting) or the one from the previous point to the dragged point
   (not for the first point) is horizontal or vertical. It takes effect at once, even if the mouse stays where it is.
+- In DEFAULT, a right click off the net (outside it, or in a hole) offers to start the line there: Start cut from here,
+  or Place a vertex (typed coordinates).
 - While the line has only its first point, on a cut, that point's image on the counterpart is "active": it grows under
   the mouse, and a right click there offers to start the line from it (`start_from_image`), which is an action.
 - Anything that breaks the rules shows the offending segments in black for 200 ms and changes nothing.
@@ -35,7 +37,7 @@ from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
 
-from cube_net.core.cutting import CutPoint, LineProblem, TooLong, straighten
+from cube_net.core.cutting import CutPoint, LineProblem, TooLong, start_problem, straighten
 from cube_net.core.cutting.placement import (
     Action,
     Constraint,
@@ -432,6 +434,38 @@ class CutTool(QObject):
             return None
         return image.position if self._closest(x, y, [image.position], net_style.VERTEX_RADIUS_PX) == 0 else None
 
+    def off_net_start_at(self, x: float, y: float) -> Vec | None:
+        """DEFAULT: the point the line would start from at sheet point (x, y), off the net (outside it, or in a hole:
+        right click -> Start cut from here, or Place a vertex). None on the net or near its perimeter (a click there
+        starts the line on a cut), in other states, and while the ruler is active."""
+        if self._ruler.active or self._editor.state is not EditorState.DEFAULT:
+            return None
+        p, cut, vertex, _ = self._hit(x, y)
+        if cut is not None or vertex is not None:
+            return None
+        return p if start_problem(self._editor.net, CutPoint(p)) is None else None
+
+    def can_start_here(self, x: float, y: float) -> bool:
+        """Can the line start from sheet point (x, y) (right click -> Start cut from here): its only point's image is
+        there (`start_image_at`), or it's off the net in DEFAULT (`off_net_start_at`)?"""
+        return self.start_image_at(x, y) is not None or self.off_net_start_at(x, y) is not None
+
+    def start_here(self, x: float, y: float) -> None:
+        """Right click -> Start cut from here at sheet point (x, y): the line starts from the image there instead, or
+        (DEFAULT) a new line starts there, off the net."""
+        if self.start_image_at(x, y) is not None:
+            self.start_from_image()
+            return
+        p = self.off_net_start_at(x, y)
+        if p is None:
+            return
+        rejection = self._editor.start_at(CutPoint(p))
+        if rejection is not None:
+            self._reject(rejection, p)
+            return
+        self.refresh()
+        self.point_added.emit(p)
+
     def start_from_image(self) -> None:
         """The line starts at its first point's image instead (right click -> Start cut from here)."""
         rejection = self._editor.start_from_image()
@@ -492,8 +526,12 @@ class CutTool(QObject):
             return None
         if target.edge is not None:  # the edge wins over SHIFT's line
             return Placement(action, target.position, Constraint.on_edge(target.edge))
-        if state is EditorState.DEFAULT:
-            return None  # a line starts on the perimeter (off the net, a point may go: docs/template_plan.md §8.2)
+        if state is EditorState.DEFAULT:  # a line starts on a cut, or off the net: on the net, nothing to place
+            return (
+                Placement(action, target.position, Constraint.free())
+                if self.off_net_start_at(x, y) is not None
+                else None
+            )
         if straight and line is not None:
             anchor = line.last.position
             constraint = Constraint.straight(anchor, horizontal=target.position.y == anchor.y)
@@ -520,8 +558,9 @@ class CutTool(QObject):
         constraint = placement.constraint
         problem = constraint.problem(net, p)
         # While cutting, a point typed on the perimeter (a free one, or on a line that reaches it) is the line's last
-        # point, as a click on the perimeter would make it.
-        ending = problem is Problem.ON_PERIMETER and placement.action is Action.ADD
+        # point, as a click on the perimeter would make it; the first one, if it starts the line (typed off the net at
+        # first).
+        ending = problem is Problem.ON_PERIMETER and placement.action in (Action.ADD, Action.START)
         end_cut = perimeter_edge_through(net, p) if ending else None
         if problem is not None and end_cut is None:
             return problem

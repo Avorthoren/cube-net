@@ -37,6 +37,10 @@ class LineProblem(Enum):
     # The line's first segment doesn't go into the net from its first point.
     NOT_INTO_THE_NET = "not into the net"
 
+    # The line's first point is on the net, not on its perimeter: it starts on a cut, or off the net (outside it, or in
+    # a hole: right click -> Start cut from here).
+    START_ON_THE_NET = "start on the net"
+
     # At one of its points on the perimeter, the line neither goes into the net nor comes out of it.
     NOT_THROUGH = "not through"
 
@@ -54,6 +58,18 @@ def strictly_inside(net: Net, p: Vec) -> bool:
     return not any(on_segment(p, he.origin.position, he.destination.position) for he in net.boundary_edges())
 
 
+def start_problem(net: Net, point: CutPoint) -> LineProblem | None:
+    """The rule the line's first point breaks, if any: it's on a cut (put there), or off the net (outside it, or in a
+    hole), never on the net otherwise, nor on the perimeter without being put on a cut."""
+    if point.on_perimeter:
+        return None
+    if on_the_perimeter(net, point.position) is not None:
+        return LineProblem.ON_THE_PERIMETER
+    if net.contains(point.position):
+        return LineProblem.START_ON_THE_NET
+    return None
+
+
 def segment_valid(net: Net, points: Sequence[CutPoint], i: int) -> bool:
     """Is segment i (from points[i] to points[i + 1]) of the polyline `points` valid (`segment_problem`)?"""
     return segment_problem(net, points, i) is None
@@ -66,6 +82,7 @@ def segment_problem(net: Net, points: Sequence[CutPoint], i: int) -> LineProblem
     (entering or leaving the net there), but not touch the perimeter anywhere else than at its own points on it, nor
     run along it (`segment_crossings`). At a point on the perimeter, the line goes into the net or out of it: the parts
     of the line on both sides of it, one on the net, the other off it (the first point: the line goes into the net).
+    The first point, if it isn't on a cut, is off the net (`start_problem`).
     And it touches the rest of the polyline only where it continues it: at its own ends, and only with the
     neighbouring segments (no overlap, no going back along them).
     """
@@ -75,6 +92,8 @@ def segment_problem(net: Net, points: Sequence[CutPoint], i: int) -> LineProblem
     for p in (a, b):
         if not p.on_perimeter and on_the_perimeter(net, p.position) is not None:
             return LineProblem.ON_THE_PERIMETER
+    if i == 0 and (start := start_problem(net, a)) is not None:
+        return start
     crossings = segment_crossings(net, a.position, b.position)
     if crossings is None:
         return LineProblem.ALONG_THE_PERIMETER

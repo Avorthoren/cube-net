@@ -570,6 +570,9 @@ Done (step 4, second part: the cut rule):
 - Decided with the user (2026-11-18): a line starts on the perimeter only; when it divides the net it ends where it
   leaves the net (a point clicked beyond is dropped); while cutting, a click off the net adds a point there and a
   drag there pans; off the net the line is thin, dashed and grey, its points small hollow circles.
+- Changed with the user (2026-11-30): a line may also start off the net (outside it, or in a hole), from a right
+  click there in DEFAULT (Start cut from here, or Place a vertex at typed coordinates); a left click there still
+  pans. Its first point is then never on the net (`LineProblem.START_ON_THE_NET`, also when it's dragged).
 - `cutting/real_cut.py`: the line's stops (its points and where its segments cross cuts, rounded onto them) and its
   pieces on the net; the first piece whose ends are already joined around the net (one perimeter cycle, or cycles
   earlier pieces joined) divides it. `cutting/perimeter.py`: `segment_crossings` (a segment may cross cuts, not touch

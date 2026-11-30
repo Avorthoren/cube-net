@@ -545,3 +545,73 @@ class TestStartCutFromHere:
         window.ruler_action.setChecked(True)
         window.sheet_view.mouse_moved.emit(11.5, 10)
         assert item.hovered_image() is None  # the ruler takes the mouse
+
+
+class TestStartOffTheNet:
+    """DEFAULT, a right click off the net (above face 1 of the cross, or in a hole): the line can start there."""
+
+    def items(self, window: MainWindow, x: float, y: float) -> list[bool]:
+        found: list[bool] = []
+
+        def look(menu: ContextMenu) -> None:
+            found.extend(item.enabled for item in menu.items)
+            close(menu)
+
+        QTimer.singleShot(0, lambda: look(open_menu()))
+        window.sheet_view.right_pressed.emit(x, y)
+        return found
+
+    def test_the_menu_opens_there(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        assert self.items(window, 11.5, 14.5) == [True, False, False, True]  # Place a vertex, Start cut from here
+        menu = window.workspace.context_menu
+        assert menu is not None and not menu.offered_at(11.5, 13.5)  # on the net: still no menu
+
+    def test_start_cut_from_here(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+
+        def pick(menu: ContextMenu) -> None:
+            QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.item_rect(START_CUT_HERE).center())
+
+        QTimer.singleShot(0, lambda: pick(open_menu()))
+        window.sheet_view.right_pressed.emit(11.5, 14.5)
+        line = window.editor.cut_line
+        assert line is not None and [p.position for p in line.points] == [Vec(F(23, 2), F(29, 2))]
+        assert window.editor.state is EditorState.CUTTING and not line.points[0].on_perimeter
+        window.sheet_view.left_pressed.emit(11.5, 13.5)  # into face 1
+        window.sheet_view.left_pressed.emit(10.5, 13.5)  # out of it on the left: the line is finished
+        assert window.editor.state is EditorState.CUT_EDITING
+        window.undo_action.trigger()
+        window.undo_action.trigger()
+        window.undo_action.trigger()
+        assert window.editor.state is EditorState.DEFAULT
+
+    def test_place_a_vertex_starts_it_at_typed_coordinates(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+
+        def typed(dialog: PlaceVertexWindow) -> None:
+            dialog.x.numerator.setText("47")
+            dialog.x.denominator.setText("4")
+            dialog.place_button.click()
+
+        enabled = answer_menu(lambda menu: (answer_window(typed), choose(menu)))
+        window.sheet_view.right_pressed.emit(11.5, 14.5)
+        assert enabled == [True]
+        line = window.editor.cut_line
+        assert line is not None and [p.position for p in line.points] == [Vec(F(47, 4), F(29, 2))]
+
+    def test_place_a_vertex_typed_on_the_net_is_refused(self, qtbot: QtBot, tmp_path: Path) -> None:
+        window = make(qtbot, tmp_path)
+        said: list[str] = []
+
+        def typed(dialog: PlaceVertexWindow) -> None:
+            dialog.y.numerator.setText("27")
+            dialog.y.denominator.setText("2")
+            dialog.place_button.click()
+            said.append(dialog.message.text())
+            dialog.reject()
+
+        answer_menu(lambda menu: (answer_window(typed), choose(menu)))
+        window.sheet_view.right_pressed.emit(11.5, 14.5)
+        assert said == ["Cut should not start inside the network."]
+        assert window.editor.cut_line is None

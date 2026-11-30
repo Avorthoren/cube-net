@@ -8,7 +8,7 @@ from random import Random
 import pytest
 
 from cube_net.core.body import CUBE
-from cube_net.core.cutting import MAX_POINTS_AFTER_FIRST, CutLine, CutPoint, TooLongKind
+from cube_net.core.cutting import MAX_POINTS_AFTER_FIRST, CutLine, CutPoint, LineProblem, TooLongKind
 from cube_net.core.editor import Editor, EditorState
 from cube_net.core.geometry import MAX_NUMBER_DIGITS, Axis, LongNumber, Part, Vec, digits, quantize
 from cube_net.core.labels import PointLabels, vertex_labels
@@ -839,9 +839,16 @@ class TestTypedPoints:
         assert editor.state is EditorState.CUTTING
         assert editor.undo() and editor.state is EditorState.DEFAULT  # one step of the history
 
-    def test_a_start_off_the_perimeter_is_a_mistake(self, net: Net) -> None:
-        with pytest.raises(ValueError, match="perimeter"):
-            Editor(net).start_at(CutPoint(v("10.5", "12.5")))
+    def test_a_start_on_the_net_is_refused(self, net: Net) -> None:
+        """Off the perimeter, a line starts only off the net (`TestStartOffTheNet`)."""
+        rejection = Editor(net).start_at(CutPoint(v("10.5", "12.5")))
+        assert rejection is not None and rejection.problem is LineProblem.START_ON_THE_NET
+
+    def test_a_start_out_of_default_is_a_mistake(self, net: Net, cut: Callable[[str], HalfEdge]) -> None:
+        editor = Editor(net)
+        editor.click(v("11.5", "13.99"), cut("B_1-A_1"))
+        with pytest.raises(ValueError, match="DEFAULT"):
+            editor.start_at(CutPoint(v("11.5", "14.5")))
 
     def test_the_end_of_a_cut_is_its_vertex(self, net: Net, cut: Callable[[str], HalfEdge]) -> None:
         point = Editor(net).point_on_cut(Vec(10, 13), cut("A_2-E_2"))
@@ -1043,3 +1050,69 @@ class TestStartFromImage:
         assert editor.start_from_image() is None
         assert editor.click(v("11.5", "10.5"), None) is None
         assert positions(editor) == [v("11.5", "10"), v("11.5", "10.5")]
+
+
+class TestStartOffTheNet:
+    """The line may start off the net (outside it, or in a hole: right click -> Start cut from here)."""
+
+    def test_from_outside_across_face_1(self, net: Net) -> None:
+        editor = Editor(net)
+        assert editor.start_at(CutPoint(v("11.5", "14.5"))) is None  # above face 1
+        assert editor.state is EditorState.CUTTING
+        assert editor.click(v("11.5", "13.5"), None) is None  # into face 1 through its top cut
+        assert editor.click(v("10.5", "13.5"), None) is None  # out through its left one: divided, cut short there
+        assert editor.state is EditorState.CUT_EDITING
+        assert positions(editor) == [v("11.5", "14.5"), v("11.5", "13.5"), v("11", "13.5")]
+        split = editor.split()
+        for cut in split.net.boundary_edges():
+            if cut not in split.same_half_cuts and editor.glue(cut) is None:
+                assert editor.rearranged is not None
+                if editor.rearranged.valid:
+                    break
+                editor.undo()
+        assert editor.rearranged is not None and editor.rearranged.valid
+        editor.approve()
+        assert editor.state is EditorState.DEFAULT
+        validate_net(editor.net)
+
+    def test_not_on_the_net(self, net: Net) -> None:
+        editor = Editor(net)
+        on_the_net = editor.start_at(CutPoint(v("11.5", "13.5")))
+        assert on_the_net is not None and on_the_net.problem is LineProblem.START_ON_THE_NET
+        on_a_cut = editor.start_at(CutPoint(v("11.5", "14")))  # on the perimeter, but not put on its cut
+        assert on_a_cut is not None and on_a_cut.problem is LineProblem.ON_THE_PERIMETER
+        assert editor.state is EditorState.DEFAULT and not editor.history.can_undo
+
+    def test_undone_and_redone(self, net: Net) -> None:
+        editor = Editor(net)
+        editor.start_at(CutPoint(v("11.5", "14.5")))
+        assert editor.undo() and editor.state is EditorState.DEFAULT
+        assert editor.redo() and positions(editor) == [v("11.5", "14.5")]
+
+    def test_its_first_point_cant_be_dragged_onto_the_net(self, net: Net) -> None:
+        editor = Editor(net)
+        editor.start_at(CutPoint(v("11.5", "14.5")))
+        editor.click(v("11.5", "13.5"), None)
+        editor.click(v("10.5", "13.5"), None)
+        target = editor.drag_target(0, v("11.75", "13.75"))
+        rejection = editor.move_point(0, target)
+        assert rejection is not None and rejection.problem is LineProblem.START_ON_THE_NET
+        assert editor.move_point(0, editor.drag_target(0, v("11.75", "14.5"))) is None  # elsewhere outside: fine
+        assert positions(editor)[0] == v("11.75", "14.5")
+
+    def test_its_first_point_has_no_image(self, net: Net) -> None:
+        editor = Editor(net)
+        editor.start_at(CutPoint(v("11.5", "14.5")))
+        assert editor.start_image() is None
+
+    def test_in_a_hole_of_the_cube_with_a_hole(self) -> None:
+        """Its net has a square hole from (41, 59) to (43, 61): from its middle, through its side, into the net."""
+        from cube_net.core.project.builtin_templates import cube_with_a_hole
+        from cube_net.core.project.from_template import project_from_template
+
+        holed = project_from_template(cube_with_a_hole()).state.net
+        editor = Editor(holed)
+        assert not holed.contains(Vec(42, 60))
+        assert editor.start_at(CutPoint(Vec(42, 60))) is None
+        assert editor.click(v("42", "61.5"), None) is None  # out of the hole, onto the net
+        assert positions(editor) == [Vec(42, 60), v("42", "61.5")]

@@ -6,6 +6,7 @@ What's new in every version of Cube Net. While working, write the changes under 
 ## Unreleased
  - "View" menu added
  - Achieved area goal indication improved on the instruments panel
+ - Cut can now start outside the network
  - "Change cut starting point to its image" feature added
 
 ## 2.0.0 (2026-11-22)

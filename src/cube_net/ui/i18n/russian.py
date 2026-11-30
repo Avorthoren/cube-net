@@ -199,6 +199,7 @@ RUSSIAN: dict[str, str] = {
     "From there, the line would run along the perimeter or touch it.": (
         "Оттуда линия шла бы вдоль периметра или касалась бы его."
     ),
+    "Cut should not start inside the network.": ("Разрез не должен начинаться внутри развёртки."),
     "From its first point, the line has to go into the net.": (
         "От своей первой точки линия должна идти внутрь развёртки."
     ),

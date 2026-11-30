@@ -19,6 +19,7 @@ from cube_net.core.cutting.rules import (
     segment_allowed,
     segment_problem,
     segment_valid,
+    start_problem,
     strictly_inside,
 )
 from cube_net.core.cutting.split import SplitNet, connected_regions, split_net
@@ -65,6 +66,7 @@ __all__ = [
     "segment_valid",
     "slope_of",
     "split_net",
+    "start_problem",
     "straighten",
     "strictly_inside",
     "surface_point_at",

@@ -185,7 +185,7 @@ def perimeter_edge_through(net: Net, p: Vec) -> HalfEdge | None:
 
 
 class Action(Enum):
-    # DEFAULT: the line's first point (on the perimeter).
+    # DEFAULT: the line's first point (on a cut, or off the net).
     START = "start"
 
     # CUTTING: the line's next point.

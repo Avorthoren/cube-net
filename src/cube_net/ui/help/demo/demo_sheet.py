@@ -371,7 +371,7 @@ class DemoSheet(QWidget):
         elif item == MOVE_ORIGIN:
             self._open_origin_window(x, y)
         elif item == START_CUT_HERE and isinstance(tool, CutTool):  # a project's (the same place as Assign label)
-            tool.start_from_image()
+            tool.start_here(x, y)
         elif item == ASSIGN_VERTEX:
             self._open_assign_window(x, y)
         self._show_pointer()

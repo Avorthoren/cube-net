@@ -16,8 +16,8 @@ from cube_net.core.net import HalfEdge, NetVertex
 class CutPoint:
     position: Vec
 
-    # The cut (inner half-edge of a perimeter segment) the point lies on: set for the first and the last point,
-    # None for points inside the net.
+    # The cut (inner half-edge of a perimeter segment) the point lies on: set for points on the perimeter (the last
+    # point; the first one, unless the line starts off the net), None for the others.
     edge: HalfEdge | None = None
 
     # Set if the point is exactly a vertex of the perimeter (chosen by clicking inside its circle); `edge` is then a
@@ -34,7 +34,8 @@ class CutPoint:
 
 @dataclass(slots=True)
 class CutLine:
-    """A polyline from a point on the perimeter, through points inside the net, to another point on the perimeter."""
+    """A polyline from a point on the perimeter (or off the net), through other points (on the net or off it), to
+    another point on the perimeter."""
 
     points: list[CutPoint] = field(default_factory=list)
 

@@ -4,6 +4,8 @@
 """`Editor`: the state machine of the main feature (docs/idea.txt; docs/plan.md, section 5.1). No Qt.
 
 DEFAULT       click on a cut or a vertex    -> the cut line starts there              -> CUTTING
+              start off the net (outside it, in a hole: right click -> Start cut from here, or Place a vertex)
+                                            -> the cut line starts there              -> CUTTING
 CUTTING       only the first point placed: it moves to its image on the counterpart of its cut (and back)
               click anywhere                -> a new point (if the segment is valid), on the fold line if clicked on it;
                                                off the net too (outside it, in a hole): it cuts nothing there
@@ -58,6 +60,7 @@ from cube_net.core.cutting import (
     rearrange,
     segment_problem,
     split_net,
+    start_problem,
     straighten,
 )
 from cube_net.core.geometry import Vec
@@ -287,10 +290,14 @@ class Editor:
                 return None
 
     def start_at(self, point: CutPoint) -> Rejection | None:
-        """DEFAULT: the line starts at `point`, exactly there (typed coordinates: nothing is rounded). It must be on the
-        perimeter. Refused only if its numbers are too long."""
-        if self.state is not EditorState.DEFAULT or not point.on_perimeter:
-            raise ValueError(f"a line starts on the perimeter, in DEFAULT (now {self.state.name}): {point}")
+        """DEFAULT: the line starts at `point`, exactly there (typed coordinates: nothing is rounded): on a cut, or off
+        the net (outside it, or in a hole: right click -> Start cut from here). Refused if it's elsewhere
+        (`start_problem`) or its numbers are too long."""
+        if self.state is not EditorState.DEFAULT:
+            raise ValueError(f"a line starts in DEFAULT, not in {self.state.name}: {point}")
+        problem = start_problem(self.net, point)
+        if problem is not None:
+            return Rejection(((point.position, point.position),), problem=problem)
         before = self.snapshot()
         self.cut_line = CutLine([point])
         return self._commit(ActionKind.ADD_POINT, before, made=(0,))

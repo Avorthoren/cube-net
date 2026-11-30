@@ -495,7 +495,8 @@ In DEFAULT, in CUTTING, and while a point is being dragged in CUT_EDITING, a rig
 menu can't open while a mouse button is held, as during a drag): an item is chosen by a click on it, or with Up, Down
 and Enter; Escape, a click elsewhere (used up) or leaving the window closes it. Meanwhile the rest of the window takes
 no clicks, no wheel and no keys, a dragged point stays where it is, and releasing the drag's button changes nothing. It's disabled where there's nothing to place: where a left click (the release) would make no point
-(in DEFAULT: off the perimeter; in CUTTING: outside the net), or would make a vertex of the perimeter (both its
+(in DEFAULT: on the net off its perimeter, while off the net it starts the line there, see Start cut from here; in
+CUTTING: outside the net), or would make a vertex of the perimeter (both its
 coordinates are fixed). Chosen, it opens a small window, "Place a vertex", with two lines, y first:
     y: [numerator] / [denominator]  ≈ 12.922
     x: [numerator] / [denominator]  = 11.000
@@ -559,7 +560,10 @@ it's undone or redone, a message says "Coordinates of <its name> were set to:" (
 hint, y then x, with the coordinates that point (the one right-clicked when the origin was moved) has now.
 
 Start cut from here (right click)
-In a project, the menu's fourth item, "Start cut from here". While the cut line has
+In a project, the menu's fourth item, "Start cut from here". In DEFAULT, a right click off the net (outside it, or in
+a hole) opens the menu with it enabled, and with Place a vertex (for that point at typed coordinates): either starts
+the cut line there, off the net (a left click there still pans the sheet). The line's first point is then never on
+the net: typed there, or dragged there in CUT_EDITING, it's refused. While the cut line has
 only its first point, and that point is on a cut (not at a vertex), its counterpart image (z_3 above) is "active": it
 grows to a vertex's size while the mouse is over it, and the item is enabled there (disabled anywhere else). Chosen,
 the line's first point moves to that image: the same point of the cube, on the other image of the cut, and the line goes

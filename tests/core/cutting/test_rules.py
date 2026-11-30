@@ -16,6 +16,7 @@ from cube_net.core.cutting import (
     segment_allowed,
     segment_problem,
     segment_valid,
+    start_problem,
     strictly_inside,
 )
 from cube_net.core.cutting.perimeter import PROJECTION_STEP
@@ -172,3 +173,17 @@ class TestProjectionStaysSimple:
         top = cut("B_1-A_1")
         assert project_onto(top, v("11.123", "13.9")) == v("11.123", "14")
         assert project_onto(top, v("11.987", "14.5")) == v("11.987", "14")
+
+
+def test_where_a_line_may_start(net: Net, cut: Callable[[str], HalfEdge]) -> None:
+    assert start_problem(net, CutPoint(v("11.5", "14"), cut("B_1-A_1"))) is None  # put on a cut
+    assert start_problem(net, CutPoint(v("11.5", "14.5"))) is None  # outside the net
+    assert start_problem(net, CutPoint(v("11.5", "14"))) is LineProblem.ON_THE_PERIMETER  # not put on its cut
+    assert start_problem(net, CutPoint(v("11.5", "13.5"))) is LineProblem.START_ON_THE_NET
+
+
+def test_a_first_segment_from_off_the_net(net: Net) -> None:
+    into_face_1 = [CutPoint(v("11.5", "14.5")), CutPoint(v("11.5", "13.5"))]
+    assert segment_problem(net, into_face_1, 0) is None
+    from_the_net = [CutPoint(v("11.5", "13.75")), CutPoint(v("11.5", "13.5"))]
+    assert segment_problem(net, from_the_net, 0) is LineProblem.START_ON_THE_NET
